@@ -1,0 +1,125 @@
+extends RefCounted
+
+const Jobs := preload("res://assignments.gd")
+const Rotation := preload("res://rotation.gd")
+const Catalog := preload("res://catalog.gd")
+const Rules := preload("res://reading_rules.gd")
+const Texts := preload("res://excerpts.gd")
+
+static func answer(task: Dictionary) -> Array:
+	if task.kind!=4: return task.answer
+	for p in task.roles[0]:
+		for q in task.roles[1]:
+			var a := Texts.shelf(p)
+			var b := Texts.shelf(q)
+			if a!=b and task.loans[a]=="대출 가능" and task.loans[b]=="대출 가능": return [p,q]
+	return []
+
+static func _solve(jobs: Jobs) -> bool:
+	var t := jobs.current()
+	var d := jobs.note()
+	if jobs.is_reading():
+		var solution := answer(t)
+		if solution.size()!=2: return false
+		for i in 2:
+			if solution[i] not in t.pages: return false
+			d.slot=i
+			d.page=solution[i]
+			Rules.pick(d,1)
+		if not Rules.consult(d): return false
+		for i in 2:
+			d.slot=i
+			d.page=solution[i]
+			Rules.pick(d,0)
+			if t.kind==4:
+				var id := Texts.shelf(solution[i])
+				if jobs.collection.status(id)!="대출 가능": return false
+				d.checked.append(id)
+			if Rules.draft(t,d,i).is_empty(): return false
+	else:
+		d.place=t.target
+		d.loan=t.target
+		if jobs.draft().is_empty(): return false
+		if (t.difficulty==1)!=(jobs.collection.status(t.target)=="대출 가능"): return false
+	return jobs.submit().score==100
+
+static func _roundtrip(jobs: Jobs) -> bool:
+	var config := ConfigFile.new()
+	jobs.store(config)
+	var loaded := Jobs.new()
+	loaded.restore(config)
+	return loaded.tasks==jobs.tasks and loaded.collection.records==jobs.collection.records and loaded.collection.shelves==jobs.collection.shelves and loaded.pending()==jobs.pending() and loaded.active==jobs.active and loaded.awards_tenths==jobs.awards_tenths and loaded.notes.get(loaded.current().id)==jobs.notes.get(jobs.current().id)
+
+static func verify(check: Callable) -> void:
+	var prev := Jobs.new()
+	var previous_kinds := []
+	var previous_questions := []
+	var first := {}
+	var all_books := {}
+	var queries := {}
+	var types := {}
+	var max_held := 0
+	var counts := {}
+	var titles := {}
+	for n in 120:
+		var run := Jobs.new()
+		run.new_run(prev,123456789+n)
+		var inventory := run.collection
+		var changed := 0
+		var full := true
+		for code in inventory.shelves:
+			var stack: Array=inventory.shelves[code]
+			if stack.size()!=12: full=false
+			for id in stack:
+				if id not in prev.collection.shelves[code]: changed+=1
+				all_books[id]=true
+				titles[inventory.book(id).title]=true
+				if Catalog.stack(id)!=code or not inventory.records.has(id) or inventory.book(id).intro.is_empty(): full=false
+		check.call(full and inventory.records.size()==324 and (n==0 or changed==108),"inventory in run %d" % n)
+		var order := []
+		var tiers := []
+		var questions := []
+		var targets := []
+		var clean := true
+		for task in run.tasks:
+			var kind: int=task.get("kind",1)
+			tiers.append(task.difficulty)
+			order.append(kind)
+			types[kind]=true
+			questions.append(task.signature)
+			queries[task.signature]=true
+			if task.signature in previous_questions: clean=false
+			for id in task.targets:
+				if id not in inventory.records or id in targets: clean=false
+				if n>0 and task.id=="Q-001" and id in prev.tasks[0].targets: clean=false
+				targets.append(id)
+			for page in task.get("pages",[]):
+				if Texts.shelf(page) not in inventory.records: clean=false
+		first[order[0]]=true
+		check.call(clean and Rotation.valid(tiers) and previous_kinds!=order,"unique feasible schedule %d" % n)
+		previous_kinds=order
+		previous_questions=questions
+		for i in 6:
+			var queue := run.pending()
+			max_held=maxi(max_held,queue.size())
+			if queue.is_empty() or queue.size()>3:
+				check.call(false,"invalid queue size")
+				return
+			run.begin(queue.back() if n%2 else queue.front())
+			run.advance_response(2831)
+			if n<6: check.call(_roundtrip(run),"resume out of order %d/%d" % [n,i])
+			if n%3==1:
+				run.advance_response(120_000)
+			elif n%3==2:
+				while not run.is_closed(run.active): run.submit()
+			else:
+				if not _solve(run):
+					check.call(false,"unsolvable "+run.current().signature)
+					return
+		check.call(run.pending().is_empty() and run.awards_tenths.size()==6 and (run.balance_tenths() in range(141,166) if n%3==0 else run.balance_tenths()==0),"settlement %d" % n)
+		counts[n%3]=run.patron_totals()
+		prev=run
+	check.call(counts[0].resolved==6 and counts[1].timed_out==6 and counts[2].departed==6,"all closures replenish the queue")
+	check.call(types.size()==4 and first.size()==4 and max_held==3,"mixed first questions and batches")
+	check.call(all_books.size()==432 and titles.size()==432,"all 432 editions and titles")
+	print("ROTATION 120 runs / ",queries.size()," different requests / ",titles.size()," books")

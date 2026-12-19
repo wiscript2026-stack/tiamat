@@ -1,0 +1,234 @@
+extends "res://book_view.gd"
+
+# Shared by the untimed building preview and the player's investigation.
+signal selected(id: String)
+signal dismissed
+const BOX := Rect2(214,82,1172,736)
+const CLOSE := Rect2(1316,101,46,46)
+const SEARCH := Rect2(860,107,428,46)
+const SHUFFLE := Rect2(1124,184,220,42)
+const PREV := Rect2(688,748,46,42)
+const NEXT := Rect2(866,748,46,42)
+const PER_PAGE := 6
+var entry := LineEdit.new()
+var state: Dictionary
+var room: Dictionary
+var results := []
+var chips := []
+var preview := false
+var hot := ""
+var inspected := ""
+
+func start(controller) -> void:
+	super.start(controller)
+	hide()
+	add_child(entry)
+	entry.position=SEARCH.position
+	entry.size=SEARCH.size
+	entry.placeholder_text="전관 검색    제목 · 저자 · 분류 · 서가"
+	entry.clear_button_enabled=true
+	entry.max_length=42
+	entry.add_theme_font_override("font",ui_font)
+	entry.add_theme_font_size_override("font_size",16)
+	entry.add_theme_color_override("font_color",WHITE)
+	entry.add_theme_color_override("font_placeholder_color",SKY)
+	entry.add_theme_color_override("caret_color",MINT)
+	for key in ["normal","focus"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color=Color("08192e")
+		style.set_border_width_all(1)
+		style.border_color=MINT if key=="focus" else Color("365d80")
+		style.set_corner_radius_all(9)
+		style.content_margin_left=16
+		style.content_margin_right=12
+		entry.add_theme_stylebox_override(key,style)
+	entry.text_changed.connect(_searched)
+	entry.text_submitted.connect(func(_text: String): entry.release_focus())
+
+func open(snapshot: Dictionary, in_preview := false) -> void:
+	state=snapshot
+	preview=in_preview
+	hot=""
+	inspected=""
+	var level := clampi(int(state.get("floor",0)),0,2)
+	var area := clampi(int(state.get("area",-1)),-1,3)
+	room=Catalog.FLOORS[level].rooms[area] if area>=0 else {}
+	if room.get("shelves",[]).is_empty(): room={}
+	chips=[""]
+	if not room.is_empty(): chips.append_array(room.shelves)
+	state.floor=level
+	state.area=area
+	if state.get("stack") not in chips: state.stack=""
+	state.page=maxi(0,int(state.get("page",0)))
+	state.query=str(state.get("query",""))
+	state.open=true
+	entry.text=state.query
+	_load_results()
+	show()
+	if room.is_empty() and entry.text=="": entry.grab_focus()
+	if not preview: game.save()
+
+func _load_results() -> void:
+	if state.query.strip_edges()!="" or room.is_empty(): results=collection.search(state.query)
+	elif state.stack!="": results=collection.shelves[state.stack].duplicate()
+	else:
+		results=[]
+		for code in room.shelves: results.append_array(collection.shelves[code])
+	var order = state.get("order")
+	if order is Array and order.size()==results.size() and order.all(func(id): return id in results):
+		results=order.duplicate()
+	state.page=mini(state.page,_last())
+	queue_redraw()
+
+func _searched(query: String) -> void:
+	state.query=query
+	state.page=0
+	state.erase("order")
+	inspected=""
+	_load_results()
+	# Typing is checkpointed by the active turn. Avoid a file write per IME edit.
+
+func _last() -> int:
+	return maxi(0,ceili(results.size()/float(PER_PAGE))-1)
+
+func _visible_ids() -> Array:
+	return results.slice(state.page*PER_PAGE,(state.page+1)*PER_PAGE)
+
+func _card(i: int) -> Rect2:
+	return Rect2(256+554*(i%2),253+136*(i/2),534,121)
+
+func _chip(i: int) -> Rect2:
+	return Rect2(256+192*i,184,178,42)
+
+func close() -> void:
+	entry.release_focus()
+	state.open=false
+	hover(false)
+	hide()
+	if not preview: game.save()
+	dismissed.emit()
+
+func _target(p: Vector2) -> String:
+	if not BOX.has_point(p) or CLOSE.has_point(p): return "close"
+	if PREV.has_point(p) and state.page>0: return "prev"
+	if NEXT.has_point(p) and state.page<_last(): return "next"
+	if SHUFFLE.has_point(p) and results.size()>PER_PAGE: return "more"
+	for i in chips.size():
+		if _chip(i).has_point(p): return "filter"+str(i)
+	for i in _visible_ids().size():
+		if _card(i).has_point(p): return str(i)
+	return ""
+
+func _act(key: String) -> void:
+	if key=="": return
+	entry.release_focus()
+	inspected=""
+	match key:
+		"close":
+			close()
+			return
+		"prev","next":
+			state.page=clampi(state.page+(-1 if key=="prev" else 1),0,_last())
+		"more":
+			if state.page<_last(): state.page+=1
+			elif _last()>0:
+				var old := _visible_ids()
+				var next := results.slice(0,state.page*PER_PAGE)
+				next.shuffle()
+				results=next+old
+				state.order=results.duplicate()
+				state.page=0
+		_:
+			if key.begins_with("filter"):
+				state.stack=chips[int(key.right(1))]
+				entry.text=""
+				_searched("")
+			elif key.is_valid_int() and int(key)<_visible_ids().size():
+				var id: String=_visible_ids()[int(key)]
+				if not preview:
+					state.open=false
+					hide()
+					hover(false)
+					selected.emit(id)
+					return
+				inspected=id
+	hot=""
+	game.audio.play("move")
+	if not preview: game.save()
+	queue_redraw()
+
+func handle(e: InputEvent) -> void:
+	if e is InputEventMouseMotion:
+		var key := _target(e.position)
+		if hot!=key:
+			hot=key
+			hover(hot!="")
+			queue_redraw()
+	elif e is InputEventMouseButton and e.pressed:
+		if e.button_index==MOUSE_BUTTON_LEFT: _act(_target(e.position))
+		elif e.button_index==MOUSE_BUTTON_RIGHT: close()
+		elif e.button_index==MOUSE_BUTTON_WHEEL_UP: _act("prev")
+		elif e.button_index==MOUSE_BUTTON_WHEEL_DOWN: _act("next")
+	elif e is InputEventKey and e.pressed and not entry.has_focus():
+		match e.keycode:
+			KEY_LEFT, KEY_PAGEUP: _act("prev")
+			KEY_RIGHT, KEY_PAGEDOWN: _act("next")
+			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6: _act(str(e.keycode-KEY_1))
+			KEY_SLASH: entry.grab_focus()
+			KEY_TAB: _act("filter"+str(posmod(chips.find(state.stack)+1,chips.size())))
+			KEY_BACKSPACE: close()
+
+func _button(box: Rect2, text: String, key: String, on := false, enabled := true) -> void:
+	var color := MINT if enabled and (on or hot==key) else SKY if enabled else Color("57718a")
+	strip(box,Color("13424b") if on else Color("163451") if hot==key else CARD,9,color if enabled and (on or hot==key) else RULE)
+	if key in ["prev","next"]: arrow(box.get_center(),color,key=="next")
+	else: label(text,box.position.x,box.get_center().y,15,color,bold,HORIZONTAL_ALIGNMENT_CENTER,box.size.x)
+
+func _draw() -> void:
+	draw_rect(FRAME,Color("010815cf"))
+	strip(BOX.grow(7),Color("264d773a"),23)
+	strip(BOX,Color("091d36"),18,Color("41749a"))
+	mark(Vector2(274,131),.76,MINT)
+	var caption := "전관 소장 목록" if room.is_empty() else "%d층  %s" % [state.floor+1,room.title]
+	label(caption,313,130,22,WHITE,bold)
+	label("%d종" % results.size(),600,131,BODY,MINT,bold)
+	var pos := CLOSE.get_center()
+	for v in [Vector2(7,7),Vector2(7,-7)]: draw_line(pos-v,pos+v,WHITE if hot=="close" else SKY,2,true)
+	for i in chips.size():
+		var code: String=chips[i]
+		var name_text := "전체 도서" if room.is_empty() else "자료실 전체"
+		if i>0: name_text=code+"   "+Catalog.book(code).topic
+		_button(_chip(i),name_text,"filter"+str(i),state.query=="" and state.stack==code)
+	if state.query!="": label("전관 검색 결과",960,205,SMALL,MINT)
+	_button(SHUFFLE,"다른 책 보기","more",false,results.size()>PER_PAGE)
+	var visible_ids := _visible_ids()
+	if visible_ids.is_empty():
+		label("일치하는 책이 없습니다.",256,413,21,WHITE,bold,HORIZONTAL_ALIGNMENT_CENTER,1088)
+		label("제목의 일부나 저자 이름, 서가 번호로 다시 검색해 보세요.",256,464,BODY,SKY,ui_font,HORIZONTAL_ALIGNMENT_CENTER,1088)
+	for i in visible_ids.size():
+		var id: String=visible_ids[i]
+		var b := collection.book(id)
+		var box := _card(i)
+		var x := box.position.x
+		var y := box.position.y
+		var on := hot==str(i) or inspected==id
+		strip(box,Color("10354b") if on else CARD,11,MINT if on else RULE)
+		_cover(Vector2(x+18,y+18),id,1.12)
+		label(b.title,x+100,y+29,18,WHITE,bold)
+		var ink := MINT if b.stock>0 and b.due!="관내" else GOLD if b.stock==0 else Color("cebaff")
+		label(collection.status(id),x+400,y+29,14,ink,bold,HORIZONTAL_ALIGNMENT_RIGHT,108)
+		label("%s    ·    %d년    /    %s" % [b.author,b.year,Catalog.location(id)],x+100,y+60,SMALL,SKY)
+		label(b.intro,x+100,y+91,15,PALE)
+		label(str(i+1),x+475,y+91,SMALL,SKY,mono,HORIZONTAL_ALIGNMENT_RIGHT,32)
+	draw_line(Vector2(256,670),Vector2(1344,670),RULE)
+	var hint := "도서를 선택해 소장 위치와 대출 현황을 확인하세요."
+	if inspected!="":
+		hint="『%s』     %s    ·    %s" % [collection.book(inspected).title,Catalog.location(inspected),collection.circulation(inspected)]
+	elif not preview: hint=game.jobs.current().question.replace("\n"," ")
+	label(hint,256,706,BODY,PALE,ui_font,HORIZONTAL_ALIGNMENT_CENTER,1088)
+	keycap("Esc","돌아가기",256,769,SKY)
+	keycap("1–6","도서 선택",390,769,SKY)
+	_button(PREV,"","prev",false,state.page>0)
+	_button(NEXT,"","next",false,state.page<_last())
+	label("%d / %d" % [state.page+1,_last()+1],740,770,BODY,WHITE,mono,HORIZONTAL_ALIGNMENT_CENTER,120)
+	label("미리 보기" if preview else "제목·저자·분류 통합 검색",1010,769,SMALL,SKY,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,334)

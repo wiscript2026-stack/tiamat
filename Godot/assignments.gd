@@ -1,0 +1,353 @@
+extends RefCounted
+
+const Catalog := preload("res://catalog.gd")
+const Texts := preload("res://excerpts.gd")
+const Reading := preload("res://reading_rules.gd")
+const Patrons := preload("res://patrons.gd")
+const Collection := preload("res://collection.gd")
+const Rotation := preload("res://rotation.gd")
+const DEFAULT_TIMEOUT_SECONDS := 120
+const WARNING_MS := 30_000
+# Fixed path retained for 0.7 saves and the future tutorial.
+const LOOKUPS := 3
+const TASKS := [
+	{"id":"Q-001","difficulty":1,"target":"S-21","subject":"대출 가능 여부와 서가 위치",
+	 "patron":Patrons.PATIENT,
+	 "timeout_reply":"오늘 밤에 별을 보려면 지금 책을 찾아야 해서요. 사서에게 물어볼게요.",
+	 "farewell":"여러 번 물었는데도 책을 찾기 어렵네요.\n이제 그만하고 제가 서가를 둘러볼게요.",
+	 "question":"『밤하늘 지도』를 오늘 빌릴 수 있나요?\n어느 서가에 있는지도 궁금해요.",
+	 "thanks":"자연과학실에서 한 권 찾았어요!\n오늘 밤에 별자리를 찾아볼게요. 고마워요."},
+	{"id":"Q-002","difficulty":2,"target":"A-12","subject":"동화책 위치와 반납 예정일",
+	 "patron":Patrons.CAREFUL,
+	 "timeout_reply":"기다려도 답이 없네요. 아이랑 대출 데스크에 가 볼게요.",
+	 "farewell":"아이한테 언제 책을 볼 수 있을지 알려 줘야 하는데요.\n계속 확인하기도 지치네요. 데스크에 가 볼게요.",
+	 "question":"아이와 『달의 정원』을 읽고 싶어요.\n어디 있나요? 빌려 갔다면 언제 돌아오나요?",
+	 "thanks":"그럼 17일에 다시 확인해 볼게요.\n아동자료실 위치까지 알려 주셔서 고마워요."},
+	{"id":"Q-003","difficulty":2,"target":"C-12","subject":"지역 자료 열람과 대출",
+	 "patron":Patrons.HURRIED,
+	 "timeout_reply":"더 기다리긴 어렵네요. 지도집은 제가 직접 찾아볼게요.",
+	 "farewell":"또 물어봐야 해요? 지도집 하나 보려다 시간만 갔네요.\n됐어요. 직접 알아볼게요.",
+	 "question":"『옛 항구 지도집』은 어디에 있나요?\n집에 빌려 가서 봐도 될까요?",
+	 "thanks":"밖으로 가져갈 수 없는 자료군요.\n지역자료실에서 보고 갈게요. 고맙습니다."}
+] + Texts.TASKS
+var tasks: Array = TASKS
+var collection := Collection.new()
+var arrivals := []
+var active := 0
+var more := false
+var reading_open := false
+var done: Array[int] = []
+var departed: Array[int] = []
+var timed_out: Array[int] = []
+var notes: Dictionary = {}
+# One entry per closed request. Keep 0.1 P units so the balance is the exact
+# sum of what the player saw, including after a save or a change of policy.
+var awards_tenths: Dictionary = {}
+var timeout_seconds := DEFAULT_TIMEOUT_SECONDS
+var sent_count := 0
+var total_response_ms := 0
+var warning_count := 0
+
+# New runs own their entire inventory and six inquiries. Saved games never
+# call build(), even when their checkpoint is still in the opening sequence.
+func new_run(prior, seed_value: int) -> void:
+	var order := Rotation.new().build(collection,prior.tasks,prior.issued(),seed_value,prior.collection.shelves)
+	tasks=order.tasks
+	arrivals=order.arrivals
+
+func rotating() -> bool:
+	return not arrivals.is_empty()
+
+func issued() -> int:
+	if not rotating(): return tasks.size() if reading_open else LOOKUPS if more else 1
+	var closed := done.size()+departed.size()+timed_out.size()
+	var total := 0
+	for i in mini(closed+1,arrivals.size()): total+=arrivals[i]
+	return total
+
+# TIAMAT events can read these totals from the saved mission IDs. Derive them
+# on demand so restoring or revisiting a closed request cannot double-count it.
+func patron_totals() -> Dictionary:
+	return {"resolved":done.size(), "departed":departed.size(), "timed_out":timed_out.size()}
+
+func is_closed(index: int) -> bool:
+	return index in done or index in departed or index in timed_out
+
+func balance_tenths() -> int:
+	var total := 0
+	for id in awards_tenths: total+=awards_tenths[id]
+	return total
+
+func reward_tenths() -> int:
+	return awards_tenths.get(current().id,0)
+
+static func _maximum_tenths(task: Dictionary) -> int:
+	return 20+3*(task.difficulty-1)
+
+func _settle(data: Dictionary, solved: bool) -> void:
+	var task := current()
+	if awards_tenths.has(task.id): return
+	var maximum := _maximum_tenths(task)
+	if solved:
+		# In thousandths: 75% for resolution, up to 10% for the first
+		# answer, and 15% less five percentage points per follow-up.
+		var efficiency := maxi(0,150-50*data.requests)
+		awards_tenths[task.id]=roundi(maximum*(750+data.first_score+efficiency)/1000.0)
+	else:
+		# Only the best single qualifying, already sent answer earns 25% pro rata.
+		awards_tenths[task.id]=roundi(maximum*data.best_verified/400.0)
+
+func pending() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var count := issued()
+	for i in count:
+		if not is_closed(i): result.append(tasks[i])
+	return result
+
+func can_accept() -> bool:
+	return not rotating() and not reading_open and pending().is_empty()
+
+func accept() -> void:
+	if not can_accept(): return
+	if more: reading_open=true
+	else: more=true
+
+func is_reading() -> bool:
+	return current().has("kind")
+
+func begin(task: Dictionary) -> void:
+	var index := tasks.find(task)
+	if index<0 or index>=issued() or is_closed(index): return
+	active=index
+	if not notes.has(task.id):
+		notes[task.id] = _new_note()
+		if is_reading(): Reading.setup(task,notes[task.id],{})
+
+func _new_note() -> Dictionary:
+	var data := {"floor":0, "area":-1, "shelf":"", "place":"", "loan":"", "requests":0,
+		"first_score":0, "best_verified":0}
+	_start_turn(data)
+	return data
+
+# A TIAMAT policy change applies to the next question, including a follow-up.
+# Each in-progress turn keeps its own budget when paused or reloaded.
+func set_timeout_policy(seconds: int) -> void:
+	if seconds>0: timeout_seconds=seconds
+
+func _start_turn(data: Dictionary) -> void:
+	data.budget_ms=timeout_seconds*1000
+	data.remaining_ms=data.budget_ms
+	data.warned=false
+
+func advance_response(ms: int) -> bool:
+	if is_closed(active) or not notes.has(current().id): return false
+	var data := note()
+	data.remaining_ms=maxi(0,data.remaining_ms-maxi(ms,0))
+	if not data.warned and data.remaining_ms<=WARNING_MS:
+		data.warned=true
+		warning_count+=1
+	if data.remaining_ms>0: return false
+	# No answer was sent. Do not grade the draft or consume a retry.
+	timed_out.append(active)
+	_settle(data,false)
+	notes.erase(current().id)
+	return true
+
+func current() -> Dictionary:
+	return tasks[active]
+
+func note() -> Dictionary:
+	return notes[current().id]
+
+func draft() -> PackedStringArray:
+	var result := PackedStringArray()
+	var data := note()
+	if data.place != "":
+		result.append("『%s』의 위치는 %s입니다." % [collection.book(data.place).title,Catalog.location(data.place)])
+	if data.loan != "":
+		var book := collection.book(data.loan)
+		var subject := ""
+		if data.loan != data.place:
+			var title: String = book.title
+			var particle := "는" if (title.unicode_at(title.length()-1)-0xac00)%28==0 else "은"
+			subject = "『%s』%s " % [title,particle]
+		match collection.status(data.loan):
+			"관내 열람": result.append(subject+"도서관 안에서만 읽을 수 있습니다.")
+			"대출 중":
+				result.append(subject+"현재 모두 대출 중입니다.")
+				result.append("가장 빠른 반납 예정일은 %s입니다." % book.due)
+			_: result.append(subject+"지금 %d권을 대출할 수 있습니다." % book.stock)
+	return result
+
+func submit() -> Dictionary:
+	if is_closed(active): return {}
+	var data := note()
+	var task := current()
+	var result := Reading.evaluate(task,data) if is_reading() else _lookup(task,data)
+	if data.requests==0: data.first_score=result.score
+	if result.verified: data.best_verified=maxi(data.best_verified,result.score)
+	Patrons.respond(task,data,result)
+	sent_count+=1
+	total_response_ms+=data.budget_ms-data.remaining_ms
+	if is_reading() and data.sources.any(Texts.ending): data.spoiled=true
+	if result.ended:
+		if result.departed: departed.append(active)
+		else: done.append(active)
+		_settle(data,not result.departed)
+	else:
+		_start_turn(data)
+		if is_reading():
+			Reading.consult(data)
+			data.slot=result.retry
+			if data.sources[data.slot]!="": data.page=data.sources[data.slot]
+	return result
+
+# A fact is tied to its source. Two titles may have the same stock.
+func _lookup(task: Dictionary, data: Dictionary) -> Dictionary:
+	var place_ok: bool = data.place == task.target
+	var loan_ok: bool = data.loan == task.target
+	var score := (int(place_ok)+int(loan_ok))*50
+	var reply: String
+	if score == 100:
+		reply = task.thanks
+	elif place_ok:
+		reply = "서가 위치는 알겠어요.\n대출할 수 있는지도 알려 주시겠어요?" if data.loan == "" else "말씀하신 서가가 맞네요. 그런데 대출 안내는\n다른 책에 대한 거예요. 다시 확인해 주실래요?"
+	elif loan_ok:
+		reply = "대출 안내 고마워요. 어느 층에 있는지,\n서가 번호도 같이 알려 주실래요?" if data.place == "" else "대출 안내는 맞는데 그 서가엔 다른 책이 있어요.\n제가 찾는 책의 위치를 다시 봐 주시겠어요?"
+	else:
+		reply = "제가 찾는 건 『%s』인데요.\n이 책의 서가와 대출 상태를 다시 봐 주실래요?" % collection.book(task.target).title
+	return {"place":place_ok,"loan":loan_ok,"score":score,"reply":reply,"verified":place_ok or loan_ok}
+
+func store(cfg: ConfigFile) -> void:
+	if rotating():
+		cfg.set_value("run","version",1)
+		cfg.set_value("run","shelves",collection.snapshot())
+		cfg.set_value("run","tasks",tasks.duplicate(true))
+		cfg.set_value("run","arrivals",arrivals.duplicate())
+	elif cfg.has_section("run"): cfg.erase_section("run")
+	cfg.set_value("tiamat","default_timeout_seconds",DEFAULT_TIMEOUT_SECONDS)
+	cfg.set_value("tiamat","timeout_seconds",timeout_seconds)
+	cfg.set_value("tiamat","sent_count",sent_count)
+	cfg.set_value("tiamat","total_response_ms",total_response_ms)
+	cfg.set_value("tiamat","warning_count",warning_count)
+	cfg.set_value("tiamat","parameter_awards_tenths",awards_tenths.duplicate())
+	cfg.set_value("library","active",active)
+	cfg.set_value("library","more",more)
+	cfg.set_value("library","reading_open",reading_open)
+	# Keep the saved snapshot independent of later replies and restore().
+	cfg.set_value("library","done",done.duplicate())
+	cfg.set_value("library","departed",departed.duplicate())
+	cfg.set_value("library","timed_out",timed_out.duplicate())
+	cfg.set_value("library","notes",notes.duplicate(true))
+
+func _counter(cfg: ConfigFile, key: String) -> int:
+	var saved = cfg.get_value("tiamat",key,0)
+	return saved if saved is int and saved>=0 else 0
+
+func _restore_order(cfg: ConfigFile) -> bool:
+	var saved = cfg.get_value("run","tasks",[])
+	var groups = cfg.get_value("run","arrivals",[])
+	var rows = cfg.get_value("run","shelves",{})
+	if not rows is Dictionary or not collection.restore(rows): return false
+	if not saved is Array or not groups is Array or saved.size()!=Rotation.SIZE or groups.size()!=saved.size(): return false
+	var total := 0
+	var tiers := []
+	for i in saved.size():
+		var t = saved[i]
+		if not t is Dictionary or t.get("id")!="Q-%03d" % (i+1): return false
+		if not t.get("patron") in Patrons.LIMITS or not t.get("targets") is Array: return false
+		for id in t.targets:
+			if not id in collection.records: return false
+		tiers.append(t.get("difficulty"))
+		if t.has("kind"):
+			if t.kind not in [2,3,4] or not t.get("pages") is Array or t.pages.is_empty(): return false
+			for p in t.pages:
+				if not p in Texts.PAGES or not Texts.shelf(p) in collection.records: return false
+		elif t.get("target") not in collection.records: return false
+		if not groups[i] is int or groups[i]<0: return false
+		total+=groups[i]
+		if total<=i or total>mini(Rotation.SIZE,i+Rotation.QUEUE_LIMIT): return false
+	if groups[0]!=1 or not Rotation.valid(tiers): return false
+	tasks=saved
+	arrivals=groups
+	return true
+
+func restore(cfg: ConfigFile) -> void:
+	tasks=TASKS
+	arrivals=[]
+	collection=Collection.new()
+	if cfg.has_section("run") and (cfg.get_value("run","version",0)!=1 or not _restore_order(cfg)):
+		push_error("Invalid library snapshot")
+		collection=Collection.new()
+		return
+	timeout_seconds=DEFAULT_TIMEOUT_SECONDS
+	# 0.6.0 saved the old default as if it were a company policy.
+	var previous_default = cfg.get_value("tiamat","default_timeout_seconds",240)
+	var saved_limit := _counter(cfg,"timeout_seconds")
+	if saved_limit!=previous_default: set_timeout_policy(saved_limit)
+	sent_count=_counter(cfg,"sent_count")
+	total_response_ms=_counter(cfg,"total_response_ms")
+	warning_count=_counter(cfg,"warning_count")
+	var completed = cfg.get_value("library","done",[])
+	var left = cfg.get_value("library","departed",[])
+	var expired = cfg.get_value("library","timed_out",[])
+	var awards = cfg.get_value("tiamat","parameter_awards_tenths",{})
+	var saved = cfg.get_value("library","notes",{})
+	done.clear()
+	departed.clear()
+	timed_out.clear()
+	awards_tenths.clear()
+	notes.clear()
+	more=false
+	reading_open=false
+	# Only restore an accepted batch after the preceding one has ended.
+	for i in tasks.size():
+		if rotating():
+			if i>=issued(): continue
+		elif i==1:
+			more = can_accept() and cfg.get_value("library","more",false)==true
+			if not more: break
+		elif i==LOOKUPS:
+			reading_open = can_accept() and cfg.get_value("library","reading_open",false)==true
+			if not reading_open: break
+		if completed is Array and i in completed: done.append(i)
+		elif left is Array and i in left: departed.append(i)
+		elif expired is Array and i in expired: timed_out.append(i)
+		# Older saves have no per-answer history. Never infer an award from
+		# the outcome alone or accept an award for an open/locked request.
+		if is_closed(i) and awards is Dictionary:
+			var amount = awards.get(tasks[i].id)
+			if amount is int and amount>=0 and amount<=_maximum_tenths(tasks[i]):
+				awards_tenths[tasks[i].id]=amount
+	var last := issued()-1
+	active = clampi(int(cfg.get_value("library","active",0)),0,last)
+	for task in pending():
+		var data = saved.get(task.id) if saved is Dictionary else null
+		if not data is Dictionary: continue
+		var clean := _new_note()
+		if data.get("budget_ms") is int and data.budget_ms>0:
+			clean.budget_ms=data.budget_ms
+		clean.remaining_ms=clampi(data.remaining_ms,0,clean.budget_ms) if data.get("remaining_ms") is int else clean.budget_ms
+		# Cap legacy drafts without extending short turns or losing elapsed time.
+		if saved_limit==previous_default and clean.budget_ms==saved_limit*1000 and clean.remaining_ms>timeout_seconds*1000:
+			clean.budget_ms-=clean.remaining_ms-timeout_seconds*1000
+			clean.remaining_ms=timeout_seconds*1000
+		clean.warned=clean.remaining_ms<=WARNING_MS and data.get("warned")==true
+		if data.get("requests") is int:
+			clean.requests=clampi(data.requests,0,Patrons.retry_limit(task))
+		if clean.requests>0:
+			for key in ["first_score","best_verified"]:
+				if data.get(key) is int and data[key]>=0 and data[key]<100:
+					clean[key]=data[key]
+		if data.get("floor") is int and data.floor in range(Catalog.FLOORS.size()):
+			clean.floor = data.floor
+		var rooms: Array = Catalog.FLOORS[clean.floor].rooms
+		if data.get("area") is int and data.area in range(rooms.size()):
+			clean.area = data.area
+			if data.get("shelf") in collection.records and Catalog.stack(data.shelf) in rooms[clean.area].shelves:
+				clean.shelf=data.shelf
+		if rotating() and data.get("browse") is Dictionary: clean.browse=data.browse.duplicate(true)
+		for key in ["place","loan"]:
+			if data.get(key) in collection.records: clean[key] = data[key]
+		if task.has("kind"): Reading.setup(task,clean,data)
+		notes[task.id] = clean
