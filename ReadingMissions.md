@@ -1,6 +1,8 @@
 # 도서 열람 · 솔빛 공공도서관 이용자 질의 2·3·4
 
-## 0.10.0에서 받는 열람 문의
+## 0.11.0에서 받는 열람 문의
+
+메인 콘솔의 [연구 트리](./output/research-tree.png)에서 **연구 후 미리보기**를 누르면 열람 문의의 [대목 검색](./output/preview-expand.png), [관련 자료](./output/preview-top.png), [다시 쓰기](./output/preview-decode.png), [사실 검증](./output/preview-verify.png)을 예시로 체험할 수 있다.
 
 첫 문의부터 [장면으로 찾기](./output/rotation-reading-2.png), [요약](./output/rotation-reading-3.png), [두 권 추천](./output/rotation-reading-4.png)을 받을 수 있다. 새 발췌 원고는 이야기 16종과 주제 자료 32종에 담았다. 책을 식별할 때는 두 장면을 확인하고, 요약할 때는 질문에서 요구한 두 대목을 채택한다. [『마지막 상영회』 답변 검토](./output/rotation-review-3.png)에서는 지우의 촬영과 윤서의 녹음을 연결한다. 추천은 용도마다 맞는 도서와 활용법, 현재 대출 가능 여부를 확인한다. 조건에 맞는 복수의 조합도 인정한다.
 

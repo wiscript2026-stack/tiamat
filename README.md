@@ -6,9 +6,19 @@
 
 ![TIAMAT 타이틀](./output/native-title.png)
 
-## 0.10.0 · TM-0000 연구와 외부 이벤트
+## 0.11.1 · 한글 검색 입력 수정
 
-메인 콘솔 오른쪽 위 **연구** 또는 **파라미터 예산**을 누르거나 `R`로 [연구 트리](./output/research-tree.png)를 연다. 아이콘을 한 번 누르면 효과와 적용 전후 예시가 보인다. **아이콘을 더블클릭**하거나 **연구 진행**을 누른 뒤 [확인창](./output/research-confirm.png)에서 비용과 잔액을 보고 **확인**을 누르면 연구가 적용된다. 취소하면 예산이 유지된다. 진행 중인 문의는 시작할 때의 모델을 사용한다.
+전관 검색과 대목 검색에서 한글을 연속으로 입력할 때 앞 음절이 사라지던 [Windows 입력기 문제](https://github.com/godotengine/godot/issues/123269)를 해결하기 위해 [수정 사항](https://github.com/godotengine/godot/pull/123274)이 반영된 Godot 4.8로 업데이트했다.
+
+## 0.11.0 · TM-0000 연구 미리보기와 외부 이벤트
+
+메인 콘솔 오른쪽 위 **연구** 또는 **파라미터 예산**을 누르거나 `R`로 [연구 트리](./output/research-tree.png)를 연다. 아이콘을 한 번 누르고 오른쪽 **연구 후 미리보기**를 선택하면 예시 임무가 열린다. 잠긴 연구와 승인 대기 중인 설정도 체험할 수 있다.
+
+**연구 전**과 **연구 후**를 전환하면 같은 문의의 시작 장면을 비교할 수 있다. [전관 검색](./output/preview-index.png)으로 서가를 찾거나 [원문과 초안](./output/preview-nli.png)을 대조하고, [낱말을 골라 후보를 다시 만들 수 있다](./output/preview-decode-result.png). **다시 체험**은 예시를 초기화하고 `Esc`는 선택한 연구로 돌아간다. 예시에는 시간 제한이 없으며 초안은 저장하거나 발송하지 않는다. 보유 예산과 진행 중인 임무도 그대로 유지된다.
+
+강조 테두리는 미리보기에서 달라진 부분을 알려 준다. [검색 증강 생성](./output/preview-rag.png)과 [빔 탐색](./output/preview-beam.png)은 후보 보완에 성공한 장면을 보여 준다. 화면 아래의 보완 확률은 현재 연구 조합을 반영한다.
+
+**아이콘을 더블클릭**하거나 **연구 진행**을 누른 뒤 [확인창](./output/research-confirm.png)에서 비용과 잔액을 보고 **확인**을 누르면 연구가 적용된다. 취소하면 예산이 유지된다. 진행 중인 문의는 시작할 때의 모델을 사용한다.
 
 민트색 사각형은 파라미터 예산으로 연구하고 금색 육각형은 회사 승인으로 선택한다. 자물쇠는 잠금, 체크 표시는 적용 완료를 뜻한다. 오른쪽 위 [물음표](./output/research-help.png)를 누르면 두 자원의 용도와 선택 방법을 볼 수 있다.
 
@@ -115,7 +125,8 @@ TM-0000은 아직 솔빛 공공도서관에서 시범 운영 중이다. 원문�
 | 메인 콘솔에서 깃발 또는 Enter | 임무 패널 열기 |
 | 메인 콘솔에서 R | 연구 열기 |
 | 메인 콘솔에서 !가 표시될 때 E, Enter | 대화 요청 열기, 관리자 대화 시작 |
-| 연구창에서 방향키 또는 Tab, Space, F1 | 연구 선택, 적용 전후 비교, 도움말 |
+| 연구창에서 방향키 또는 Tab, Space, F1 | 연구 선택, 연구 후 미리보기, 도움말 |
+| 미리보기에서 Space, Home, Esc | 연구 전후 전환, 다시 체험, 연구 트리로 복귀 |
 | 연구창에서 Enter, Esc | 확인창 열기와 확정, 취소 또는 닫기 |
 | 임무 화면에서 F1~F4 | 상단에 표시된 연구 도구를 왼쪽부터 열기 |
 | 메인 콘솔에서 Q | 잔여 임무 바로 보기 |
@@ -156,13 +167,13 @@ TM-0000은 아직 솔빛 공공도서관에서 시범 운영 중이다. 원문�
 
 ## 개발과 검증
 
-Godot 4.7.2에서 [project.godot](./Godot/project.godot)을 가져와 F5로 실행한다. 연구 트리는 [research_panel.gd](./Godot/research_panel.gd), 회사의 대화 요청과 안내문은 [external_events.gd](./Godot/external_events.gd), 화면 전환은 [main.gd](./Godot/main.gd), 대화 진행은 [console.gd](./Godot/console.gd), 3D 큐브는 [core.gd](./Godot/core.gd), 임무 패널은 [missions.gd](./Godot/missions.gd), 임무 소개는 [briefing.gd](./Godot/briefing.gd), 키보드와 알림 효과음은 [sound.gd](./Godot/sound.gd)에서 관리한다. [공간 기획서](./Library.md)에서 도서 목록과 판정 규칙을 볼 수 있다. [view.gd](./Godot/view.gd)의 본문 크기는 1600×900 기준 16px이며 실제 출력은 창 크기에 따라 비례한다.
+Godot 4.8에서 [project.godot](./Godot/project.godot)을 가져와 F5로 실행한다. 연구 트리는 [research_panel.gd](./Godot/research_panel.gd), 회사의 대화 요청과 안내문은 [external_events.gd](./Godot/external_events.gd), 화면 전환은 [main.gd](./Godot/main.gd), 대화 진행은 [console.gd](./Godot/console.gd), 3D 큐브는 [core.gd](./Godot/core.gd), 임무 패널은 [missions.gd](./Godot/missions.gd), 임무 소개는 [briefing.gd](./Godot/briefing.gd), 키보드와 알림 효과음은 [sound.gd](./Godot/sound.gd)에서 관리한다. [공간 기획서](./Library.md)에서 도서 목록과 판정 규칙을 볼 수 있다. [view.gd](./Godot/view.gd)의 본문 크기는 1600×900 기준 16px이며 실제 출력은 창 크기에 따라 비례한다.
 
 타건음은 G.M_Isaac이 마이크로 녹음한 [일반 키](https://freesound.org/people/G.M_Isaac/sounds/860241/)와 [Enter 및 스페이스바](https://freesound.org/people/G.M_Isaac/sounds/860239/)의 CC0 음원이다. 게임에는 [32kHz 편집본](https://github.com/BrennenJohnston/openscad-assistive-forge/tree/main/public/sounds/keys)을 포함했다.
 
 [임무 배정](./Godot/rotation.gd), [장서와 대출](./Godot/collection.gd), [도서 원고](./Godot/shelf_titles.gd), [발췌문과 후보](./Godot/anthology.gd), [소장 목록 화면](./Godot/stacks.gd)을 분리했다. [기존 고정 순서](./Godot/assignments.gd)는 이전 저장과 향후 튜토리얼용으로 보존한다. [회차 검증](./Godot/rotation_checks.gd)은 고정 시드 120개를 사용해 해결·이탈·TIMEOUT 경로와 중복 방지, 장서 교체, 정답 도달 가능성을 검사한다.
 
-Windows 내보내기 템플릿이 있는 Godot 콘솔 실행 파일을 사용한다. 저장소 루트의 PowerShell에서 다음 명령으로 [분기 테스트](./Godot/verification.gd), 라이선스 생성과 Windows 빌드를 실행할 수 있다.
+Godot 4.8 콘솔 실행 파일과 같은 버전의 Windows 내보내기 템플릿을 사용한다. 저장소 루트의 PowerShell에서 다음 명령으로 [분기 테스트](./Godot/verification.gd), 라이선스 생성과 Windows 빌드를 실행할 수 있다.
 
 ```powershell
 .\Tiamat\build-windows.ps1

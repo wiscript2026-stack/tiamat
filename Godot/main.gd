@@ -11,6 +11,7 @@ const ResponseWarning = preload("res://response_warning.gd")
 const Timeout = preload("res://timeout.gd")
 const Assignments = preload("res://assignments.gd")
 const SAVE := "user://tiamat.cfg"
+const PRACTICE := false
 const CHECKPOINT_MS := 5_000
 var ticks: Callable = Time.get_ticks_msec
 var last_tick_ms := 0
@@ -148,6 +149,10 @@ func start_new() -> void:
 		jobs.new_run(prior,rng.seed)
 	answers=""
 	go("boot")
+
+func return_to_queue() -> void:
+	go("core")
+	page.missions.show_queue()
 
 func go(next: String) -> void:
 	if is_instance_valid(page):

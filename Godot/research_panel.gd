@@ -7,7 +7,7 @@ const CLOSE := Rect2(1374,92,48,48)
 const HELP := Rect2(1310,92,48,48)
 const GUIDE := Rect2(884,150,498,310)
 const ACTION := Rect2(968,663,440,58)
-const DEMO := Rect2(968,568,440,46)
+const DEMO := Rect2(968,558,440,56)
 const PROMPT := Rect2(525,290,550,320)
 const CANCEL := Rect2(563,516,178,54)
 const APPROVE := Rect2(757,516,280,54)
@@ -19,14 +19,14 @@ const KEYS := Lab.TREE + Lab.PROFILE
 const CENTERS := [Vector2(403,287),Vector2(608,287),Vector2(403,462),Vector2(608,462),
 	Vector2(403,637),Vector2(608,637),Vector2(818,324),Vector2(818,589)]
 const DATA := {
-	"index":["Inverted Index","제목으로 도서관 전체 검색","제목, 저자, 분류, 서가 번호를 입력해\n원하는 도서를 찾고 해당 서가로 이동합니다.","평면도에서 자료실과 서가를 찾아 목록을 넘깁니다.","‘수평선’ 검색  →  『수평선의 색』의 서가로 이동"],
-	"expand":["Query Expansion","관련 표현으로 검색 범위 확장","비슷한 표현을 전관 검색에 포함합니다.\n도서 열람에서도 단서로 대목을 찾을 수 있어요.","‘영화표’가 적힌 자료만 찾습니다.","영화표  →  입장권, 극장, 상영도 함께 검색"],
-	"nli":["Natural Language Inference","문장과 출처 비교","초안의 표현과 원문을 대조합니다.\n소장 조회에서는 위치와 대출 기록의 출처를 비교합니다.","원문은 ‘은서가 준에게’  /  초안은 ‘준이 은서에게’","근거 불일치  ·  원문과 초안을 나란히 비교"],
-	"verify":["Fact Verification","발송 전 요청 조건 점검","결말 노출, 빠진 대목, 대출 조건 등\n답변 전체에서 놓치기 쉬운 부분을 알려 줍니다.","오늘 빌릴 책으로 관내 열람 자료를 추천했습니다.","검토 알림  ·  관내 열람 전용입니다."],
-	"rag":["Retrieval-Augmented Generation","원문을 바탕으로 후보 보완","누락된 칸에 원문과 맞는 후보를 넣을 확률이\n30%가 됩니다. 연구 후 첫 열람 1건은 보장합니다.","원문은 ‘조개껍데기’  /  후보에는 ‘유리구슬’만 있습니다.","보완 예시  ·  ‘조개껍데기를 보냈어요’가 후보에 등장"],
-	"decode":["Lexically Constrained Decoding","지정한 낱말로 다시 작성","일반 보완 확률이 60%가 됩니다. 열람 문의당\n한 번, 원문의 단어를 지정해 한 칸을 다시 씁니다.","어떤 물건을 보냈는지 다시 써야 합니다.","‘조개껍데기’ 지정  →  그 말을 넣은 세 문장 생성"],
-	"top":["Top-k Retrieval","관련 자료를 최대 세 건까지 참조","직접 열어 본 대목과 도서 기록을 질문과 비교해\n관련도가 높은 자료로 바로 돌아갑니다.","현재 자료만 보면서 앞서 읽은 책을 다시 찾습니다.","k = 3  ·  관련 자료에서 앞서 읽은 대목으로 이동"],
-	"beam":["Beam Search","응답 후보 탐색 폭 확대","탐색 폭을 1에서 4로 늘립니다. 누락된 칸의\n보완 확률이 15%p 오릅니다. 첫 후보는 세 개입니다.","생성 연구에 따라 보완 확률은 0%, 30%, 60%입니다.","적용 후 각각 15%, 45%, 75%로 증가합니다."]
+	"index":["Inverted Index","전관 검색"],
+	"expand":["Query Expansion","대목 검색"],
+	"nli":["Natural Language Inference","원문 대조"],
+	"verify":["Fact Verification","검토 알림"],
+	"rag":["Retrieval-Augmented Generation","후보 보완"],
+	"decode":["Lexically Constrained Decoding","다시 쓰기"],
+	"top":["Top-k Retrieval","관련 자료"],
+	"beam":["Beam Search","후보 보완"]
 }
 var lab: Lab
 var opened := false
@@ -34,23 +34,30 @@ var selected := "index"
 var hot := ""
 var confirm := false
 var help_open := false
-var sample := false
+var preview := preload("res://research_preview.gd").new()
 var feedback := ""
 
 func start(controller) -> void:
 	super.start(controller)
 	lab=game.jobs.lab
+	add_child(preview)
+	preview.start(controller)
+	preview.closed.connect(back)
 
 func _select(key: String) -> void:
 	selected=key
-	sample=false
+	preview.prepare(key)
 	feedback=""
 
 func back() -> bool:
 	if not opened: return false
-	if confirm: confirm=false
+	if preview.active: preview.prepare(selected)
+	elif confirm: confirm=false
 	elif help_open: help_open=false
-	else: opened=false
+	else:
+		opened=false
+		preview.clear()
+	preview.visible=opened
 	hot=""
 	hover(false)
 	game.audio.play("move")
@@ -82,7 +89,7 @@ func _hit(p: Vector2) -> String:
 	for i in KEYS.size():
 		var d: Vector2=p-CENTERS[i]
 		if absf(d.x)<=54 and absf(d.y)<=54 or absf(d.x)<=78 and d.y>54 and d.y<=86: return KEYS[i]
-	if DEMO.has_point(p): return "demo"
+	if DEMO.has_point(p) or preview.THUMB.has_point(p): return "demo"
 	if _can_buy() and ACTION.has_point(p): return "buy"
 	return ""
 
@@ -90,24 +97,25 @@ func _act(key: String, double := false) -> void:
 	match key:
 		"open":
 			opened=true
-			_select("index")
+			var first := "index"
 			for candidate in KEYS:
 				if lab.available(candidate,game.jobs.balance_tenths()):
-					_select(candidate)
+					first=candidate
 					break
+			_select(first)
 		"close","cancel":
 			back()
 			return
 		"help": help_open=true
-		"demo": sample=not sample
+		"demo": preview.expand()
 		"buy":
 			if not _can_buy(): return
 			confirm=true
 		"approve":
 			if not confirm: return
 			confirm=false
+			preview.show()
 			if game.jobs.train(selected):
-				sample=true
 				game.save()
 				feedback="저장하지 못했습니다. 저장 경로를 확인하세요." if game.save_error else "새로 시작하는 문의부터 적용됩니다."
 				game.audio.play("receive")
@@ -118,6 +126,7 @@ func _act(key: String, double := false) -> void:
 			if key not in KEYS: return
 			_select(key)
 			if double and _can_buy(): confirm=true
+	preview.visible=opened and not confirm and not help_open
 	hot=""
 	game.audio.play("move")
 	queue_redraw()
@@ -138,8 +147,14 @@ func _navigate(code: Key) -> void:
 	if next!=i: _act(KEYS[next])
 
 func input_event(e: InputEvent) -> bool:
+	if preview.active:
+		preview.handle(e)
+		return true
 	if e is InputEventMouseMotion or e is InputEventMouseButton:
 		hot=_hit(e.position)
+		if opened and preview.hot!=hot:
+			preview.hot=hot
+			preview.queue_redraw()
 		if opened or hot!="": hover(hot!="")
 		queue_redraw()
 		if e is InputEventMouseButton and e.pressed:
@@ -188,6 +203,9 @@ func _draw() -> void:
 	label("연구",1190,70,17,c,bold)
 	label("R",1231,69,14,SKY,mono)
 	if not opened: return
+	if preview.active:
+		draw_rect(FRAME,Color("041225"))
+		return
 	draw_rect(FRAME,Color("010817cb"))
 	strip(BOX.grow(6),Color("24426b40"),24)
 	strip(BOX,Color("081a32"),19,Color("4078a1"))
@@ -343,20 +361,14 @@ func _detail() -> void:
 	var tint := GOLD if hyper else MINT
 	label(item[0],968,204,16,tint,mono)
 	label(Lab.NAMES[selected],968,247,27,WHITE,bold)
-	label(item[1],968,305,18,WHITE,bold)
-	var lines: PackedStringArray=item[2].split("\n")
-	for i in lines.size(): label(lines[i],968,346+28*i,BODY,SKY)
-	strip(Rect2(968,401,440,154),Color("102d49"),12,LINE)
-	label("연습  /  적용 후" if sample else "연습  /  적용 전",990,429,15,MINT if sample else GOLD,bold)
-	var body: String=item[4 if sample else 3]
-	if ui_font.get_string_size(body,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x>396:
-		var cut := body.rfind(" ",body.length()/2+3)
-		label(body.left(cut),990,464,16,WHITE)
-		label(body.substr(cut+1),990,491,16,WHITE)
-	else: label(body,990,477,16,WHITE)
-	label("연습은 예산이나 실제 후보를 바꾸지 않습니다.",990,530,14,SKY)
-	strip(DEMO,Color("153958") if hot=="demo" else Color("0e2641"),9,tint if hot=="demo" else LINE)
-	label("적용 전 보기    Space" if sample else "적용 후 보기    Space",968,590,15,SKY,bold,HORIZONTAL_ALIGNMENT_CENTER,440)
+	strip(Rect2(1296,230,112,35),Color(tint,.08),8,Color(tint,.28))
+	label(item[1],1296,247,15,tint,bold,HORIZONTAL_ALIGNMENT_CENTER,112)
+	strip(preview.THUMB.grow(4),Color("0a2039"),6,Color(tint,.35))
+	if confirm or help_open: _symbol(selected,preview.THUMB.get_center(),tint)
+	strip(DEMO,Color(tint,.19 if hot=="demo" else .08),10,tint if hot=="demo" else Color(tint,.65))
+	draw_colored_polygon(PackedVector2Array([Vector2(997,578),Vector2(997,594),Vector2(1010,586)]),tint)
+	label("연구 후 미리보기",1028,585,18,tint,bold)
+	keycap("Space","",1321,586,tint)
 	var info := feedback
 	if info=="" and hyper: info="시범 운영 기간에는 한 가지 설정만 선택할 수 있습니다."
 	if info=="" and _locked(selected): info="선행 연구를 마치면 %d P로 연구할 수 있습니다." % (Lab.COST[selected]/10)

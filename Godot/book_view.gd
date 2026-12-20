@@ -12,6 +12,32 @@ const CARD := Color("0e2744")
 const Collection := preload("res://collection.gd")
 var collection: Collection
 
+# LineEdit owns the IME and caret. Include the underlined syllable in the
+# live filter only, without feeding it back into the editable or saved text.
+class SearchEntry extends LineEdit:
+	signal query_changed(value: String)
+	var composing := false
+
+	func _init() -> void:
+		text_changed.connect(func(_value: String): _refresh_query())
+		editing_toggled.connect(func(editing: bool):
+			if not editing and composing: _publish_query("")
+		)
+
+	func _notification(what: int) -> void:
+		if what==NOTIFICATION_OS_IME_UPDATE and has_focus():
+			# Read the caret after LineEdit has processed this IME update.
+			_refresh_query.call_deferred()
+
+	func _refresh_query() -> void:
+		if not editable or not is_visible_in_tree(): return
+		_publish_query(DisplayServer.ime_get_text() if has_focus() and has_ime_text() else "")
+
+	func _publish_query(preedit: String) -> void:
+		if max_length>0: preedit=preedit.left(maxi(0,max_length-text.length()))
+		composing=not preedit.is_empty()
+		query_changed.emit(text.insert(caret_column,preedit))
+
 func start(controller) -> void:
 	super.start(controller)
 	collection=game.jobs.collection

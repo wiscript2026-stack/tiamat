@@ -45,12 +45,12 @@ func purchase(key: String, funds: int) -> bool:
 func chance() -> int:
 	return (60 if "decode" in owned else 30 if "rag" in owned else 0)+(15 if profile=="beam" else 0)
 
-func start(task: Dictionary, d: Dictionary) -> void:
+func start(task: Dictionary, d: Dictionary, roll := 0) -> void:
 	d.skills=owned+unlocked
 	if profile!="": d.skills.append(profile)
 	d.visited=[]
 	if task.has("kind"):
-		d.fill=guaranteed or randi_range(1,100)<=chance()
+		d.fill=guaranteed or (roll if roll>0 else randi_range(1,100))<=chance()
 		guaranteed=false
 
 func can_extract(d: Dictionary) -> bool:

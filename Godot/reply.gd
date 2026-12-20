@@ -28,6 +28,9 @@ func open() -> void:
 		create_tween().tween_property(self,"modulate:a",1.0,.15)
 
 func _send() -> void:
+	if game.PRACTICE:
+		game.return_to_queue()
+		return
 	result = game.send_reply()
 	if not result.ended:
 		var note: Dictionary = game.jobs.note()
@@ -40,8 +43,7 @@ func _send() -> void:
 
 func back() -> void:
 	if result.get("ended",false):
-		game.go("core")
-		game.page.missions.show_queue()
+		game.return_to_queue()
 		return
 	hide()
 	get_parent().resume_inspection()
@@ -117,7 +119,7 @@ func _draw() -> void:
 		strip(CANCEL,Color("1c405d"),10,RULE if primary else MINT)
 		label("수정하기",524,651,17,WHITE,bold,HORIZONTAL_ALIGNMENT_CENTER,220)
 		strip(SEND,MINT if primary else Color("275673"),10)
-		label("답변 보내기",762,651,17,INK if primary else WHITE,bold,HORIZONTAL_ALIGNMENT_CENTER,314)
+		label("미리보기 종료" if game.PRACTICE else "답변 보내기",762,651,17,INK if primary else WHITE,bold,HORIZONTAL_ALIGNMENT_CENTER,314)
 	else:
 		var caption := "다시 조사하기"
 		if result.ended:

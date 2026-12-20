@@ -124,10 +124,6 @@ func _refresh() -> void:
 		hot = "0" if _rows()>0 else "place" if data.shelf!="" else "back"
 	_highlight()
 
-func _return_to_console() -> void:
-	game.go("core")
-	game.page.missions.show_queue()
-
 func resume_inspection() -> void:
 	_refresh()
 
@@ -150,7 +146,7 @@ func back() -> void:
 		game.go("reading")
 		return
 	else:
-		_return_to_console()
+		game.return_to_queue()
 		return
 	_refresh()
 	game.audio.play("move")
@@ -209,7 +205,7 @@ func _activate(key: String) -> void:
 					return
 		match key:
 			"search": _browse(-1)
-			"home": _return_to_console()
+			"home": game.return_to_queue()
 			"back": back()
 			"up","down": _change_floor(1 if key=="up" else -1)
 			"place","loan":
@@ -307,7 +303,7 @@ func _header() -> void:
 	label("TM-0000",1214,46,17,SKY,mono)
 	strip(HOME,Color("193b55") if hot=="home" else Color("0c2139"),10,MINT if hot=="home" else RULE)
 	arrow(Vector2(1400,47),MINT,false)
-	label("메인 콘솔",1434,46,BODY,WHITE,bold)
+	label("연구 트리" if game.PRACTICE else "메인 콘솔",1434,46,BODY,WHITE,bold)
 
 func _inspector() -> void:
 	strip(Rect2(1056,114,484,132),Color("102c4c"),13,Color("335d80"))
@@ -445,7 +441,7 @@ func _controls() -> void:
 	var level: Dictionary = Catalog.FLOORS[data.floor]
 	label(level.title,270,773,21,WHITE,bold)
 	label(level.info,270,812,BODY,SKY)
-	keycap("Esc","이전",270,854,SKY)
+	keycap("Esc","연구 트리" if game.PRACTICE else "이전",270,854,SKY)
 	keycap("1-4","항목 선택",390,854,SKY)
 	keycap("R","도서 열람" if task.has("kind") else "답변 검토",569,854,SKY)
 	draw_line(Vector2(1026,754),Vector2(1026,870),RULE)

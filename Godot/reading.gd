@@ -94,14 +94,10 @@ func _refresh(focus := "") -> void:
 		targets["next"]=NEXT
 	queue_redraw()
 
-func _home() -> void:
-	game.go("core")
-	game.page.missions.show_queue()
-
 func back() -> void:
 	if tools.close(): return
 	if mode=="read" or result.get("ended",false):
-		_home()
+		game.return_to_queue()
 		return
 	mode="read"
 	result={}
@@ -129,7 +125,7 @@ func _act(key: String) -> void:
 	var focus := ""
 	match key:
 		"home":
-			_home()
+			game.return_to_queue()
 			return
 		"map","shelf":
 			_map()
@@ -139,6 +135,9 @@ func _act(key: String) -> void:
 			focus="edit"
 			sound="receive"
 		"send":
+			if game.PRACTICE:
+				game.return_to_queue()
+				return
 			result=game.send_reply()
 			mode="result"
 			focus="next"
@@ -279,7 +278,7 @@ func _header() -> void:
 	if tools.actions.is_empty():
 		draw_circle(Vector2(1228,42),4,GOLD)
 		label("시범 운영",1243,41,BODY,GOLD,bold)
-	_button("home",HOME,"메인 콘솔")
+	_button("home",HOME,"연구 트리" if game.PRACTICE else "메인 콘솔")
 	arrow(Vector2(1404,43),MINT,false)
 	strip(Rect2(48,104,1504,95),CARD,13,RULE)
 	strip(Rect2(73,131,22,16),Color.TRANSPARENT,4,MINT,2)
@@ -414,12 +413,16 @@ func _footer() -> void:
 			for v in [Vector2(6,6),Vector2(6,-6)]: draw_line(p-v,p+v,WHITE if hot=="clear"+str(i) else SKY,1.8,true)
 			_text(Rules.sentence(task,data,i),x+20,811,555,BODY,WHITE,24,true)
 	_button("review",REVIEW,"답변 검토",true)
-	label("자동 저장됨" if not game.save_error else "저장 실패",1332,843,SMALL,SKY if not game.save_error else GOLD,ui_font,HORIZONTAL_ALIGNMENT_CENTER,220)
-	keycap("Esc","메인 콘솔",49,879,SKY)
+	if not game.PRACTICE:
+		label("자동 저장됨" if not game.save_error else "저장 실패",1332,843,SMALL,SKY if not game.save_error else GOLD,ui_font,HORIZONTAL_ALIGNMENT_CENTER,220)
+	keycap("Esc","연구 트리" if game.PRACTICE else "메인 콘솔",49,879,SKY)
 	keycap("↑ ↓","대목",206,879,SKY)
 	keycap("← →","답변 칸",344,879,SKY)
 	keycap("1–4","후보 선택",497,879,SKY)
 	keycap("R","검토",657,879,SKY)
+	if game.PRACTICE:
+		label("강조 테두리는 미리보기에서만 표시됩니다. 초안은 저장하거나 보내지 않습니다.",784,879,SMALL,SKY)
+		return
 	var tip := "확인한 내용만 먼저 보낼 수 있어요. 재질문을 받으면 원문을 다시 분석합니다."
 	if game.jobs.lab.can_extract(data): tip="두 문장을 고른 뒤 답변 검토에서 원문을 다시 분석할 수 있어요."
 	if data.revised: tip="후보가 추가됐습니다. 원문과 맞는 문장을 직접 골라 주세요."
@@ -475,8 +478,9 @@ func _dialog() -> void:
 		if game.jobs.lab.can_extract(data):
 			_button("check",CHECK,"원문 재분석" if Rules.count(data)==2 else "두 문장 선택 후 재분석")
 		else:
-			label("원문 재분석 완료" if data.revised else "일부만 답변해도 됩니다.",615,702,SMALL,SKY,ui_font,HORIZONTAL_ALIGNMENT_CENTER,275)
-		_button("send",SEND,"답변 보내기",true)
+			var caption := "원문 재분석 완료" if data.revised else "일부만 답변해도 됩니다."
+			label("예시 답변" if game.PRACTICE else caption,615,702,SMALL,SKY,ui_font,HORIZONTAL_ALIGNMENT_CENTER,275)
+		_button("send",SEND,"미리보기 종료" if game.PRACTICE else "답변 보내기",true)
 	else:
 		label("아직 이용자에게 보내지 않았습니다.",446,637,BODY,SKY)
 		_button("next",NEXT,"후보 다시 살펴보기",true)

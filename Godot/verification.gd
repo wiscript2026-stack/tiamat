@@ -24,6 +24,19 @@ func _key(code: Key) -> void:
 	event.pressed=true
 	app._input(event)
 
+# Deliver each committed character through the focused GUI control. Setting
+# LineEdit.text directly skips caret movement, editing and text_changed.
+func _type_search(entry: LineEdit, value: String) -> void:
+	_check(entry.has_focus() and entry.is_editing(),"search owns keyboard input")
+	for ch in value:
+		var event := InputEventKey.new()
+		event.unicode=ch.unicode_at(0)
+		event.pressed=true
+		get_viewport().push_input(event)
+		event.pressed=false
+		get_viewport().push_input(event)
+	await get_tree().process_frame
+
 func _click(x: int, y: int, double := false) -> void:
 	var event := InputEventMouseButton.new()
 	event.double_click=double
@@ -1061,8 +1074,23 @@ func _rotation_ui(path: String) -> void:
 	_click(909,44)
 	var target: String=app.jobs.current().target
 	var b: Dictionary=app.jobs.collection.book(target)
-	browser.entry.text=b.title
-	browser.entry.text_changed.emit(b.title)
+	await _type_search(browser.entry,"안녕")
+	_check(browser.entry.text=="안녕" and browser.entry.caret_column==2 and browser.state.query=="안녕","consecutive Hangul syllables remain in the library search")
+	browser.entry.clear()
+	await _type_search(browser.entry,"달의 원")
+	browser.entry.caret_column=3
+	browser.entry._publish_query("정")
+	_check("A-12" in browser.results and browser.entry.text=="달의 원" and browser.state.query=="달의 원","preedit filters at the caret without overwriting committed or saved text")
+	browser.entry._publish_query("")
+	_check("A-12" not in browser.results and browser.entry.caret_column==3,"cancelling composition restores search and caret")
+	await _type_search(browser.entry,"정")
+	_check(browser.state.query=="달의 정원" and "A-12" in browser.results,"committing a middle syllable inserts it once")
+	browser.entry.clear()
+	await _type_search(browser.entry,"A-12")
+	_check(browser.state.query=="A-12" and "A-12" in browser.results,"Latin shelf search after Hangul")
+	browser.entry.clear()
+	await _type_search(browser.entry,b.title)
+	_check(browser.entry.text==b.title and browser.state.query==b.title,"whole book title reaches search")
 	_check(target in browser.results and target in app.jobs.collection.search(b.author) and target in app.jobs.collection.search(b.topic),"integrated title author topic search")
 	await _shot("rotation-search")
 	var box: Rect2=browser._card(browser.results.find(target))
@@ -1217,6 +1245,136 @@ func _arrival_ui(path: String) -> void:
 	_check(app.jobs.note().skills.has("top") and app.jobs.note().skills.has("decode") and app.jobs.note().skills.has("slots"),"new work inherits grants and research")
 	if FileAccess.file_exists(path): DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
+func _preview_click(demo, rect: Rect2) -> void:
+	var p: Vector2=demo.page.get_transform()*rect.get_center()
+	_click(roundi(p.x),roundi(p.y))
+
+func _preview_ui() -> void:
+	# The player can be paused in the middle of an inquiry with an unclaimed event.
+	app.jobs=preload("res://research_checks.gd")._readers()
+	app.jobs.begin(app.jobs.tasks[3])
+	app.jobs.note().remaining_ms=15_000
+	app.go("core")
+	var snapshot := ConfigFile.new()
+	app.jobs.store(snapshot)
+	var original := snapshot.encode_to_text()
+	_key(KEY_R)
+	var tree = app.page.research
+	var demo = tree.preview
+	for i in tree.KEYS.size():
+		var key: String=tree.KEYS[i]
+		var tile: Vector2=tree.CENTERS[i]
+		_click(int(tile.x),int(tile.y))
+		_check(not demo.active and not tree.confirm and demo.key==key,"thumbnail only "+key)
+		if key=="top": _key(KEY_SPACE)
+		elif key=="decode": _click(1188,417)
+		else: _click(1066,591)
+		_check(demo.active and demo.after and demo.jobs!=app.jobs and key in demo.jobs.note().skills,"isolated preview "+key)
+		_elapse(31_000)
+		var id: String=demo.jobs.current().id
+		var options: Array=[] if key=="index" else demo.page.pool.duplicate()
+		_click(727,34)
+		_check(not demo.after and key not in demo.jobs.note().skills and id==demo.jobs.current().id,"same inquiry before "+key)
+		match key:
+			"index":
+				_check(demo.page.stacks.visible and not demo.page.stacks.searchable,"locked search before index")
+				await _shot("preview-index-before")
+			"expand","top","decode": _check(key not in demo.page.tools.actions,"tool absent before "+key)
+			"nli": _check(demo.page._popup()==demo.page.POPUP,"no evidence comparison before NLI")
+			"verify": _check(not Reading.issue(demo.page.task,demo.page.data).contains("사실 검증"),"no verification before")
+			"rag","beam":
+				_check(not demo.page.pool.has(0) and demo.jobs.lab.chance()==0,"missed detail before "+key)
+				if key=="rag": await _shot("preview-rag-before")
+		_key(KEY_SPACE)
+		_check(demo.after and (key=="index" or demo.page.pool==options),"repeatable example "+key)
+		await _shot("preview-"+key)
+		var page = demo.page
+		var note: Dictionary=demo.jobs.note()
+		match key:
+			"index":
+				var stacks=page.stacks
+				_check(stacks.visible and stacks.searchable and "S-21" in stacks.results,"sample query reaches target")
+				stacks.entry.grab_focus()
+				stacks.entry.text="달의 정원"
+				stacks.entry.text_changed.emit(stacks.entry.text)
+				_check(stacks.entry.has_focus() and stacks.results.has("A-12"),"editable sample search")
+				_preview_click(demo,stacks._card(stacks.results.find("A-12")))
+				_check(not stacks.visible and note.shelf=="A-12","sample book opens real inspector")
+				_preview_click(demo,page.PLACE)
+				_preview_click(demo,page.REVIEW)
+				_check(page.reply.visible,"preview can review the selected book")
+				_preview_click(demo,page.reply.SEND)
+			"expand","top":
+				var tools=page.tools
+				var count: int=tools.rows.size()
+				_check(tools.mode==key and count>0 and (count==3 if key=="top" else tools.rows.any(func(row):return row[0]=="a18")),"ranked or expanded excerpts "+key)
+				var dest: String=tools.rows[0][0]
+				_preview_click(demo,tools._row(0))
+				_check(tools.mode=="" and note.page==dest,"sample result opens a passage "+key)
+				_preview_click(demo,page.SHELF)
+				_check(demo.room=="library" and app.room=="core","preview map stays local")
+				_key(KEY_R)
+				_check(demo.room=="reading" and note.page==dest,"sample passage retained")
+				_click(1410,35)
+			"nli","verify":
+				_check(page.mode=="review" and page._popup()!=page.POPUP,"review with sources "+key)
+				if key=="verify":
+					_check(Reading.issue(page.task,note).contains("결말"),"sample spoiler flagged")
+				else:
+					_check(Reading.support(note.picks[1])=="원문과 충돌","sample contradictory draft")
+				_preview_click(demo,page.EDIT)
+				if key=="verify": _preview_click(demo,page._book_box(2))
+				_preview_click(demo,page._option_box(page.pool.find(0)))
+				_key(KEY_R)
+				_check(page.mode=="review" and note.picks==[0,0] and not Reading.issue(page.task,note).contains("결말"),"editable review "+key)
+				_preview_click(demo,page.SEND)
+			"decode":
+				_check(page.tools.mode=="decode" and demo.jobs.lab.chance()==60,"word picker and 60 percent")
+				_preview_click(demo,page.tools._row(1))
+				_check(note.rewrite.word=="씨앗" and page.pool.has(4),"sample rewrite and new candidates")
+				await _shot("preview-decode-result")
+				_click(1237,33)
+				_check(demo.jobs.note().rewrite.is_empty() and demo.page.tools.mode=="decode","reset allows another try")
+				_key(KEY_ESCAPE)
+			"rag","beam":
+				_check(page.pool.has(0) and demo.jobs.lab.chance()==(30 if key=="rag" else 15),"sample fill at actual rate "+key)
+				_preview_click(demo,page._option_box(page.pool.find(0)))
+				_check(note.picks==[0,0],"suggestion updates example draft "+key)
+				_key(KEY_ESCAPE)
+		_check(tree.opened and not tree.confirm and not demo.active and tree.selected==key,"return to prior node "+key)
+		var final := ConfigFile.new()
+		app.jobs.store(final)
+		_check(original==final.encode_to_text() and app.room=="core","campaign, budget, timer and event unchanged "+key)
+	_key(KEY_ESCAPE)
+	_check(not tree.opened and demo.page==null and not demo.visible,"preview released with tree")
+	# Trying an approved configuration must not consume the first real RAG fill.
+	app.jobs.train("rag")
+	app.jobs.train("decode")
+	_key(KEY_R)
+	_click(818,589)
+	_key(KEY_SPACE)
+	_check(demo.jobs.lab.chance()==75 and demo.jobs.note().fill,"Beam Search includes current generation research")
+	_key(KEY_SPACE)
+	_check(demo.jobs.lab.chance()==60 and not demo.jobs.note().fill,"before Beam Search retains decoding")
+	_key(KEY_ESCAPE)
+	_click(403,637)
+	_key(KEY_SPACE)
+	_check(demo.active and app.jobs.lab.guaranteed and app.jobs.lab.profile=="" and not tree.confirm,"purchased research remains safe to preview")
+	_key(KEY_ESCAPE)
+	_click(403,287)
+	_key(KEY_SPACE)
+	_check(demo.active and not tree._can_buy() and demo.page.stacks.searchable,"insufficient funds never lock the preview")
+	_key(KEY_ESCAPE)
+	_key(KEY_ESCAPE)
+	app.jobs=Jobs.new()
+	app.go("core")
+	_key(KEY_R)
+	_click(818,324)
+	_key(KEY_SPACE)
+	_check(app.page.research.preview.active and not app.jobs.lab.offered and app.jobs.lab.profile=="","unapproved setting can be previewed without granting it")
+	_key(KEY_ESCAPE)
+	_key(KEY_ESCAPE)
+
 func _research_ui(path: String) -> void:
 	var cases := preload("res://research_checks.gd")
 	app.jobs=cases._readers()
@@ -1224,8 +1382,6 @@ func _research_ui(path: String) -> void:
 	_click(1188,70)
 	var panel = app.page.research
 	_check(panel.opened and panel.selected=="index","open research beside budget")
-	_click(1066,591)
-	_check(panel.sample and app.jobs.balance_tenths()==66,"practice is free")
 	await _shot("research-tree")
 	_click(1334,116)
 	_check(panel.help_open and panel.opened,"upper-right help opens in the same tree")
@@ -1276,8 +1432,11 @@ func _research_ui(path: String) -> void:
 	_click(547,int(tools._row(0).get_center().y))
 	_check(app.jobs.note().page==tools.rows[0][0],"reopen ranked passage")
 	_key(KEY_F2)
-	tools.entry.text="쪽지"
-	tools.entry.text_changed.emit("쪽지")
+	await _type_search(tools.entry,"쪽")
+	tools.entry._publish_query("지")
+	_check(tools.entry.text=="쪽" and tools.rows.any(func(row):return row[0]=="a18"),"passage search includes the final preedit syllable")
+	await _type_search(tools.entry,"지")
+	_check(tools.entry.text=="쪽지" and tools.entry.caret_column==2,"consecutive Hangul syllables remain in the passage search")
 	_check(tools.mode=="expand" and tools.rows.any(func(row):return row[0]=="a18"),"expanded phrase search")
 	await _shot("research-expansion")
 	_key(KEY_ESCAPE)
@@ -1570,6 +1729,7 @@ func run(controller) -> void:
 	await get_tree().process_frame
 	await _rotation_ui(scratch)
 	await _arrival_ui(scratch)
+	await _preview_ui()
 	await _research_ui(scratch)
 	print("RESULT ",passed,"/",passed+failed," failed=",failed)
 	get_tree().quit(1 if failed else 0)

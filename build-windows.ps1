@@ -9,7 +9,7 @@ $dest = Join-Path $PSScriptRoot 'Windows'
 $release = Join-Path $dest 'Tiamat.exe'
 $staging = Join-Path $logs 'Tiamat.exe'
 if (-not $Godot) {
-    $Godot = Join-Path $root '.native-tools/Godot_v4.7.2-stable_win64_console.exe'
+    $Godot = Join-Path $root '.native-tools/Godot_v4.8-stable_win64_console.exe'
     if (-not (Test-Path -LiteralPath $Godot)) {
         $Godot = (Get-Command 'godot' -CommandType Application).Source
     }
@@ -25,6 +25,10 @@ function Invoke-TiamatBuildStep {
         throw "Godot failed during $Step. See $file"
     }
     $report = Get-Content -LiteralPath $file -Raw
+    # Godot 4.7.2 can drop the preceding syllable when the Windows Korean IME commits text.
+    if ($Step -eq 'import' -and $report -match '(?m)^Godot Engine v4\.7\.2\b') {
+        throw 'Godot 4.7.2 has a Windows IME regression (#123269). Use Godot 4.8 and its matching export templates.'
+    }
     if ($report -match '(?m)^(?:SCRIPT |SHADER )?ERROR:') {
         throw "Godot reported an error during $Step. See $file"
     }

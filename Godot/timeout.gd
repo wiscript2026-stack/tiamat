@@ -13,8 +13,7 @@ func start(controller) -> void:
 	game.audio.play("timeout")
 
 func back() -> void:
-	game.go("core")
-	game.page.missions.show_queue()
+	game.return_to_queue()
 
 func handle(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:

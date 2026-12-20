@@ -10,7 +10,7 @@ const SHUFFLE := Rect2(1124,184,220,42)
 const PREV := Rect2(688,748,46,42)
 const NEXT := Rect2(866,748,46,42)
 const PER_PAGE := 6
-var entry := LineEdit.new()
+var entry := SearchEntry.new()
 var state: Dictionary
 var room: Dictionary
 var results := []
@@ -25,7 +25,7 @@ func start(controller) -> void:
 	super.start(controller)
 	hide()
 	setup_search(entry,SEARCH)
-	entry.text_changed.connect(_searched)
+	entry.query_changed.connect(_searched)
 
 func open(snapshot: Dictionary, in_preview := false) -> void:
 	state=snapshot
@@ -54,13 +54,13 @@ func open(snapshot: Dictionary, in_preview := false) -> void:
 	state.query=str(state.get("query","")) if searchable else ""
 	state.open=true
 	entry.text=state.query
-	_load_results()
+	_load_results(state.query)
 	show()
 	if room.is_empty() and entry.text=="": entry.grab_focus()
 	if not preview: game.save()
 
-func _load_results() -> void:
-	if searchable and (state.query.strip_edges()!="" or room.is_empty()): results=collection.search(state.query,expanded)
+func _load_results(query: String) -> void:
+	if searchable and (query.strip_edges()!="" or room.is_empty()): results=collection.search(query,expanded)
 	elif state.stack!="": results=collection.shelves[state.stack].duplicate()
 	else:
 		results=[]
@@ -73,11 +73,11 @@ func _load_results() -> void:
 
 func _searched(query: String) -> void:
 	if not searchable and query!="": return
-	state.query=query
+	state.query=entry.text
 	state.page=0
 	state.erase("order")
 	inspected=""
-	_load_results()
+	_load_results(query)
 	# Typing is checkpointed by the active turn. Avoid a file write per IME edit.
 
 func _last() -> int:
@@ -193,12 +193,13 @@ func _draw() -> void:
 		label(tip,SEARCH.position.x,167,SMALL,SKY,ui_font,HORIZONTAL_ALIGNMENT_CENTER,SEARCH.size.x)
 	var pos := CLOSE.get_center()
 	for v in [Vector2(7,7),Vector2(7,-7)]: draw_line(pos-v,pos+v,WHITE if hot=="close" else SKY,2,true)
+	var filtering: bool=state.query!="" or entry.composing
 	for i in chips.size():
 		var code: String=chips[i]
 		var name_text := "전체 도서" if room.is_empty() else "자료실 전체"
 		if i>0: name_text=code+"   "+Catalog.book(code).topic
-		_button(_chip(i),name_text,"filter"+str(i),state.query=="" and state.stack==code)
-	if state.query!="": label("관련 표현 포함" if expanded else "전관 검색 결과",1016,205,SMALL,MINT)
+		_button(_chip(i),name_text,"filter"+str(i),not filtering and state.stack==code)
+	if filtering: label("관련 표현 포함" if expanded else "전관 검색 결과",1016,205,SMALL,MINT)
 	_button(SHUFFLE,"다른 책 보기","more",false,results.size()>PER_PAGE)
 	var visible_ids := _visible_ids()
 	if visible_ids.is_empty():
@@ -225,7 +226,7 @@ func _draw() -> void:
 		hint="『%s』     %s    ·    %s" % [collection.book(inspected).title,Catalog.location(inspected),collection.circulation(inspected)]
 	elif not preview: hint=game.jobs.current().question.replace("\n"," ")
 	label(hint,256,706,BODY,PALE,ui_font,HORIZONTAL_ALIGNMENT_CENTER,1088)
-	keycap("Esc","돌아가기",256,769,SKY)
+	keycap("Esc","연구 트리" if game.PRACTICE else "돌아가기",256,769,SKY)
 	keycap("1–6","도서 선택",390,769,SKY)
 	_button(PREV,"","prev",false,state.page>0)
 	_button(NEXT,"","next",false,state.page<_last())

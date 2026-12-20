@@ -10,7 +10,7 @@ var data: Dictionary
 var reader := false
 var actions := []
 var mode := ""
-var entry := LineEdit.new()
+var entry := SearchEntry.new()
 var rows := []
 var hint := ""
 var hot := ""
@@ -25,7 +25,7 @@ func start(controller) -> void:
 	setup_search(entry,SEARCH)
 	entry.hide()
 	entry.placeholder_text="현재 문의의 후보 도서와 공개된 본문에서 찾기"
-	entry.text_changed.connect(_search)
+	entry.query_changed.connect(_search)
 
 func _button(i: int) -> Rect2:
 	return Rect2((1360 if reader else 790)-109*(actions.size()-i),20 if reader else 24,100,45)
@@ -48,7 +48,7 @@ func close() -> bool:
 	queue_redraw()
 	return true
 
-func _open(key: String) -> void:
+func _open(key: String, initial := false) -> void:
 	if key not in actions: return
 	mode=key
 	hot=""
@@ -87,7 +87,7 @@ func _open(key: String) -> void:
 		"expand":
 			entry.clear()
 			_search("")
-			entry.grab_focus()
+			if not initial: entry.grab_focus()
 		"decode":
 			hint="한 단어를 골라 이 칸의 세 후보를 다시 씁니다. 현재 초안은 그대로 남습니다."
 			if not data.rewrite.is_empty(): hint="이번 문의에서는 이미 ‘"+data.rewrite.word+"’로 다시 썼습니다."
@@ -96,7 +96,7 @@ func _open(key: String) -> void:
 			else:
 				for word in Rules.WORDS[data.page]:
 					rows.append([word,word,"%s  ·  %d쪽    /    %s" % [collection.book(Texts.shelf(data.page)).title,Texts.PAGES[data.page][1],task.slots[data.slot]]])
-	game.audio.play("receive")
+	if not initial: game.audio.play("receive")
 	queue_redraw()
 
 func _page_row(id: String) -> Array:
