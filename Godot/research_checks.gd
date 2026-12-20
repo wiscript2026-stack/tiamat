@@ -120,7 +120,8 @@ static func _continuation(check: Callable, jobs: Jobs) -> void:
 			jobs.begin(jobs.pending().back())
 			if i%2==0: jobs.advance_response(120000)
 			else: check.call(preload("res://rotation_checks.gd")._solve(jobs),"continuation is playable")
-	check.call(jobs.patron_totals()=={"resolved":18,"departed":0,"timed_out":12},"lifetime counters")
+	var totals := jobs.patron_totals()
+	check.call(totals.resolved+totals.timed_out==25 and totals.departed==0 and jobs.lab.staff_ids.size()==5,"separate lifetime patron and staff counters")
 	check.call(jobs.lab.events.pending.count("slots")==1 and jobs.lab.delays.size()==12,"linked event issued once across batches")
 	var saved := ConfigFile.new()
 	jobs.store(saved)
@@ -129,7 +130,8 @@ static func _continuation(check: Callable, jobs: Jobs) -> void:
 	legacy.restore(saved)
 	check.call(legacy.lab.events.pending.has("slots") and legacy.lab.events.pending.has("offer"),"0.9 deployments get one conversation")
 	legacy.lab.events.acknowledge(["slots"])
-	check.call(_resume(legacy).lab.events.pending==["offer"],"do not acknowledge unrelated updates")
+	var remaining := _resume(legacy).lab.events.pending
+	check.call("offer" in remaining and "staff" in remaining and "slots" not in remaining and remaining==legacy.lab.events.pending,"do not acknowledge unrelated updates")
 
 static func _updates(check: Callable) -> void:
 	var jobs := Jobs.new()

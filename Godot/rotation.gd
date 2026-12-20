@@ -5,6 +5,7 @@ const Collection := preload("res://collection.gd")
 const Anthology := preload("res://anthology.gd")
 const Texts := preload("res://excerpts.gd")
 const Patrons := preload("res://patrons.gd")
+const Staff := preload("res://staff_cases.gd")
 # Each alternate brief names two different pieces of evidence.
 const BRIEFS := {
 	"C-11.01":["아이가 서두른 이유와 종이배의 재료를","달린 이유","배의 재료",0,1],
@@ -124,7 +125,29 @@ func _assign(old: Array, issued: int, offset := 0) -> Dictionary:
 		if i<issued:
 			previous.append(t.get("signature",""))
 			if i==0: last_first=t.get("targets",[t.get("target","")])
-	var order := _draw_order(prior)
+	# Use one spare slot without displacing any of the four patron types.
+	# Shuffle without replacement across batches, including after a reload.
+	var bag := []
+	var last := ""
+	for task in old:
+		if task.has("staff"):
+			last=task.staff
+			if offset>0: bag=task.next_staff.duplicate()
+	if bag.is_empty():
+		bag=Staff.KINDS.duplicate()
+		Collection.shuffle(bag,rng)
+		if bag.back()==last: bag.push_front(bag.pop_back())
+	var kind: String=bag.pop_back()
+	var tier_needed := 2 if kind=="trace" else 3
+	var order := []
+	var slots := []
+	while slots.is_empty():
+		order=_draw_order(prior)
+		for i in range(1,SIZE):
+			if order[i]!=tier_needed: continue
+			var types := order.map(_type)
+			if types.count(_type(tier_needed))>1: slots.append(i)
+	var staff_index: int=slots[rng.randi()%slots.size()]
 	var tasks := []
 	tasks.resize(SIZE)
 	# Allocate scarce paired sources before single works, then use the
@@ -134,6 +157,7 @@ func _assign(old: Array, issued: int, offset := 0) -> Dictionary:
 		for i in range(1,SIZE):
 			if order[i]==tier: indices.append(i)
 	for i in indices:
+		if i==staff_index: continue
 		first=i==0
 		var tier: int=order[i]
 		var t: Dictionary
@@ -154,6 +178,14 @@ func _assign(old: Array, issued: int, offset := 0) -> Dictionary:
 			used[id]=true
 			recent_shelves.append(Catalog.stack(id))
 			recent_rooms.append(id.left(1))
+	var options := []
+	for id in books.records:
+		if not used.has(id) and Staff.eligible(kind,books.book(id)): options.append(id)
+	var target: String=Staff.EXAMPLES[kind] if offset==0 and Staff.EXAMPLES[kind] in options else _pick(options)
+	var staff := Staff.build(kind,target,books,0 if offset==0 else rng.randi())
+	staff.id="Q-%03d" % (offset+staff_index+1)
+	staff.next_staff=bag
+	tasks[staff_index]=staff
 	return {"tasks":tasks,"arrivals":_draw_arrivals()}
 
 func _free(id: String) -> bool:

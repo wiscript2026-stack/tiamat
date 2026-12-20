@@ -16,9 +16,18 @@ const GOLD := Color("ffd395")
 const LINE := Color("345779")
 const INK := Color("062639")
 const KEYS := Lab.TREE + Lab.PROFILE
+const BRANCH := Rect2(575,92,325,48)
+const SQL_CENTERS := [Vector2(283,450),Vector2(283,263),Vector2(283,642),
+	Vector2(550,330),Vector2(550,570),Vector2(798,450)]
 const CENTERS := [Vector2(403,287),Vector2(608,287),Vector2(403,462),Vector2(608,462),
 	Vector2(403,637),Vector2(608,637),Vector2(818,324),Vector2(818,589)]
 const DATA := {
+	"sql":["Structured Query Language","직접 조회"],
+	"sort":["Filtering & Sorting","조건 · 정렬"],
+	"complete":["Code Completion","입력 보조"],
+	"join":["Schema Linking","장부 연결"],
+	"group":["Aggregation","그룹별 계산"],
+	"complex":["Common Table Expressions","결과 재사용"],
 	"index":["Inverted Index","전관 검색"],
 	"expand":["Query Expansion","대목 검색"],
 	"nli":["Natural Language Inference","원문 대조"],
@@ -69,7 +78,7 @@ func _active(key: String) -> bool:
 
 func _locked(key: String) -> bool:
 	if key in Lab.PROFILE: return not lab.offered or (lab.profile!="" and lab.profile!=key)
-	return key in Lab.PARENT and Lab.PARENT[key] not in lab.owned
+	return not lab.missing(key).is_empty()
 
 func _can_buy() -> bool:
 	return lab.available(selected,game.jobs.balance_tenths())
@@ -86,9 +95,12 @@ func _hit(p: Vector2) -> String:
 	if help_open: return "close" if not GUIDE.has_point(p) else ""
 	if CLOSE.has_point(p) or not BOX.has_point(p): return "close"
 	if HELP.has_point(p): return "help"
-	for i in KEYS.size():
-		var d: Vector2=p-CENTERS[i]
-		if absf(d.x)<=54 and absf(d.y)<=54 or absf(d.x)<=78 and d.y>54 and d.y<=86: return KEYS[i]
+	if lab.sql_open() and BRANCH.has_point(p): return "branch"
+	var keys := Lab.SQL if selected in Lab.SQL else KEYS
+	var centers := SQL_CENTERS if selected in Lab.SQL else CENTERS
+	for i in keys.size():
+		var d: Vector2=p-centers[i]
+		if absf(d.x)<=54 and absf(d.y)<=54 or absf(d.x)<=78 and d.y>54 and d.y<=86: return keys[i]
 	if DEMO.has_point(p) or preview.THUMB.has_point(p): return "demo"
 	if _can_buy() and ACTION.has_point(p): return "buy"
 	return ""
@@ -103,6 +115,8 @@ func _act(key: String, double := false) -> void:
 					first=candidate
 					break
 			_select(first)
+		"branch":
+			if lab.sql_open(): _select("index" if selected in Lab.SQL else "sql")
 		"close","cancel":
 			back()
 			return
@@ -123,7 +137,7 @@ func _act(key: String, double := false) -> void:
 				queue_redraw()
 				return
 		_:
-			if key not in KEYS: return
+			if key not in KEYS and not (lab.sql_open() and key in Lab.SQL): return
 			_select(key)
 			if double and _can_buy(): confirm=true
 	preview.visible=opened and not confirm and not help_open
@@ -132,6 +146,16 @@ func _act(key: String, double := false) -> void:
 	queue_redraw()
 
 func _navigate(code: Key) -> void:
+	if code==KEY_D and lab.sql_open():
+		_act("branch")
+		return
+	if selected in Lab.SQL:
+		var n := Lab.SQL.find(selected)
+		var moves := [[1,2,0,3],[1,0,1,3],[0,2,2,4],[3,4,0,5],[3,4,0,5],[3,4,3,5]]
+		var direction := [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT].find(code)
+		if direction>=0: _act(Lab.SQL[moves[n][direction]])
+		elif code==KEY_TAB: _act(Lab.SQL[(n+1)%Lab.SQL.size()])
+		return
 	var i := KEYS.find(selected)
 	var next := i
 	match code:
@@ -185,7 +209,7 @@ func _caption() -> String:
 	if selected in Lab.PROFILE:
 		if lab.profile!="": return "‘%s’ 선택 완료" % Lab.NAMES[lab.profile]
 		return "설정 선택  ·  예산 차감 없음" if lab.offered else "TIAMAT 승인 대기 중"
-	if _locked(selected): return "‘%s’ 연구 필요" % Lab.NAMES[Lab.PARENT[selected]]
+	if _locked(selected): return " · ".join(lab.missing(selected).map(func(k): return Lab.NAMES[k]))+" 연구 필요"
 	var cost: int=Lab.COST[selected]
 	var left: int=game.jobs.balance_tenths()-cost
 	if left<0: return "예산이 %.1f P 부족합니다" % (-left/10.0)
@@ -212,6 +236,10 @@ func _draw() -> void:
 	mark(Vector2(203,116),.79,MINT)
 	label("모델 연구",239,115,25,WHITE,bold)
 	label("TM-0000",376,116,17,SKY,mono)
+	if lab.sql_open():
+		strip(BRANCH,Color("13435a") if hot=="branch" else Color("0c3046"),10,MINT if hot=="branch" else LINE)
+		label("‹  기본 연구로 돌아가기" if selected in Lab.SQL else "데이터베이스 질의  ›",594,116,17,MINT,bold)
+		keycap("D","",849,116,SKY)
 	budget_icon(Vector2(1043,116),MINT)
 	label("파라미터 예산",1068,115,BODY,SKY)
 	label("%.1f P" % (game.jobs.balance_tenths()/10.0),1173,115,20,MINT,mono,HORIZONTAL_ALIGNMENT_RIGHT,105)
@@ -231,10 +259,15 @@ func _draw() -> void:
 	if confirm: _prompt()
 
 func _tree() -> void:
-	label("파라미터",189,199,16,MINT,bold)
+	var sql := selected in Lab.SQL
+	var count := lab.owned.filter(func(k): return (k in Lab.SQL)==sql).size()
+	label("사서 업무" if sql else "파라미터",189,199,16,MINT,bold)
 	for i in 6:
-		strip(Rect2(283+i*18,196,14,6),MINT if i<lab.owned.size() else LINE,3)
-	label("%d / 6" % lab.owned.size(),405,199,15,SKY,mono)
+		strip(Rect2(283+i*18,196,14,6),MINT if i<count else LINE,3)
+	label("%d / 6" % count,405,199,15,SKY,mono)
+	if sql:
+		_sql_tree()
+		return
 	label("하이퍼파라미터",714,199,16,GOLD,bold,HORIZONTAL_ALIGNMENT_CENTER,208)
 	draw_line(Vector2(930,196),Vector2(930,719),LINE)
 	var root := Vector2(227,462)
@@ -258,6 +291,25 @@ func _tree() -> void:
 	strip(Rect2(759,449,118,34),Color("302d37"),17,Color(GOLD,.56))
 	label("선택 완료" if lab.profile!="" else "하나 선택" if lab.offered else "승인 대기",759,465,14,GOLD,bold,HORIZONTAL_ALIGNMENT_CENTER,118)
 	for i in KEYS.size(): _tile(KEYS[i],CENTERS[i])
+
+func _sql_tree() -> void:
+	draw_line(Vector2(930,196),Vector2(930,719),LINE)
+	label("데이터베이스 질의",693,199,17,MINT,bold,HORIZONTAL_ALIGNMENT_CENTER,205)
+	var ink := MINT if "sql" in lab.owned else LINE
+	for i in [1,2]:
+		var node: Vector2=SQL_CENTERS[i]
+		stroke([Vector2(233,450),Vector2(193,450),Vector2(193,node.y),node-Vector2(50,0)],ink)
+		arrow(node-Vector2(69,0),ink)
+	for i in [3,4]:
+		var node: Vector2=SQL_CENTERS[i]
+		stroke([Vector2(333,450),Vector2(414,450),Vector2(414,node.y),node-Vector2(50,0)],ink)
+		arrow(node-Vector2(75,0),ink)
+		var joined := MINT if Lab.SQL[i] in lab.owned else LINE
+		stroke([node+Vector2(50,0),Vector2(670,node.y),Vector2(670,450)],joined)
+	draw_line(Vector2(670,450),Vector2(748,450),MINT if not _locked("complex") else LINE,2)
+	draw_circle(Vector2(670,450),5,MINT if not _locked("complex") else SKY)
+	label("두 연구 필요" if _locked("complex") else "연결 완료",622,424,14,SKY,bold,HORIZONTAL_ALIGNMENT_CENTER,100)
+	for i in Lab.SQL.size(): _tile(Lab.SQL[i],SQL_CENTERS[i])
 
 func _tile(key: String, p: Vector2) -> void:
 	var hyper := key in Lab.PROFILE
@@ -296,6 +348,12 @@ func _symbol(key: String, p: Vector2, tint: Color) -> void:
 	draw_set_transform(p)
 	var fill := Color(tint,.20)
 	match key:
+		"sql","sort","complete","join","group","complex":
+			strip(Rect2(-29,-22,58,45),fill,6,tint,2)
+			draw_line(Vector2(-28,-11),Vector2(28,-11),tint,1)
+			for i in 3: draw_circle(Vector2(-21+i*6,-16),1.5,tint)
+			var glyph: String=["SQL","> <","Tab","JOIN","SUM","WITH"][Lab.SQL.find(key)]
+			label(glyph,-28,5,18,tint,mono,HORIZONTAL_ALIGNMENT_CENTER,56)
 		"index":
 			for i in 3:
 				var y := -22+i*13

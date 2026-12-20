@@ -67,7 +67,7 @@ func _start_task() -> void:
 			queue_redraw()
 		return
 	game.jobs.begin(pending[task_index])
-	game.go("reading" if game.jobs.is_reading() else "library")
+	game.go("staff" if game.jobs.is_staff() else "reading" if game.jobs.is_reading() else "library")
 
 func _set_panel(next: Stage) -> void:
 	if panel == next: return
@@ -272,15 +272,17 @@ func _queue() -> void:
 	label("조사 중" if started else "답변 대기",117,83,SMALL,GOLD,bold)
 	label(task.subject,28,121,22,WHITE,bold)
 	strip(Rect2(26,155,424,129),Color("173358af"),11,RULE)
-	label(PATRON_LABEL,46,181,SMALL,ICE,bold)
+	label(task.get("role",PATRON_LABEL),46,181,SMALL,MINT if task.has("staff") else ICE,bold)
 	var lines: PackedStringArray = task.question.split("\n")
 	for i in lines.size():
-		label(lines[i],46,206+25*i if lines.size()==3 else 218+28*i,16 if lines.size()==3 else 17,WHITE)
-	label("도서 열람  ·  시범 운영" if task.has("kind") else "확인할 자료",28,321,SMALL,MINT,bold)
+		var px := 16 if lines.size()==3 else 17
+		while px>12 and ui_font.get_string_size(lines[i],HORIZONTAL_ALIGNMENT_LEFT,-1,px).x>390: px-=1
+		label(lines[i],46,206+25*i if lines.size()==3 else 218+28*i,px,WHITE)
+	label("전산 정보  ·  사서 의뢰" if task.has("staff") else "도서 열람  ·  시범 운영" if task.has("kind") else "확인할 자료",28,321,SMALL,MINT,bold)
 	var hints: PackedStringArray = task.get("hint","층별 소장 목록에서 책의 위치와\n대출 현황을 확인하세요.").split("\n")
-	if not task.has("kind"):
+	if not task.has("kind") and not task.has("staff"):
 		hints=PackedStringArray(["분류 단서  ·  "+game.jobs.collection.book(task.target).topic,"서가 위치와 대출 기록을 확인하세요."])
-	elif task.has("signature"):
+	elif task.has("kind") and task.has("signature"):
 		hints=PackedStringArray(["두 권의 용도와 대출 기록을 확인하세요." if task.kind==4 else "질문에 나온 두 대목을 확인하세요.","확인한 내용만 먼저 보낼 수 있어요."])
 	for j in hints.size(): label(hints[j],28,350+26*j,BODY)
 	var p := Vector2(411,340)

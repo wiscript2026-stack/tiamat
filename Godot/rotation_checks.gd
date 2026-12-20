@@ -18,7 +18,11 @@ static func answer(task: Dictionary) -> Array:
 static func _solve(jobs: Jobs) -> bool:
 	var t := jobs.current()
 	var d := jobs.note()
-	if jobs.is_reading():
+	if jobs.is_staff():
+		var report := Jobs.Staff.solution(t)
+		for src in report.pins: Jobs.Staff.pin(t,d,src)
+		d.action=report.action
+	elif jobs.is_reading():
 		var solution := answer(t)
 		if solution.size()!=2: return false
 		for i in 2:
@@ -82,7 +86,7 @@ static func verify(check: Callable) -> void:
 		var targets := []
 		var clean := true
 		for task in run.tasks:
-			var kind: int=task.get("kind",1)
+			var kind: int=5 if task.has("staff") else task.get("kind",1)
 			tiers.append(task.difficulty)
 			order.append(kind)
 			types[kind]=true
@@ -119,7 +123,7 @@ static func verify(check: Callable) -> void:
 		check.call(run.pending().is_empty() and run.awards_tenths.size()==6 and (run.balance_tenths() in range(141,166) if n%3==0 else run.balance_tenths()==0),"settlement %d" % n)
 		counts[n%3]=run.patron_totals()
 		prev=run
-	check.call(counts[0].resolved==6 and counts[1].timed_out==6 and counts[2].departed==6,"all closures replenish the queue")
-	check.call(types.size()==4 and first.size()==4 and max_held==3,"mixed first questions and batches")
+	check.call(counts[0].resolved==5 and counts[1].timed_out==5 and counts[2].departed==5,"staff reports excluded from patron counters")
+	check.call(types.size()==5 and first.size()==4 and max_held==3,"mixed first questions and batches")
 	check.call(all_books.size()==432 and titles.size()==432,"all 432 editions and titles")
 	print("ROTATION 120 runs / ",queries.size()," different requests / ",titles.size()," books")

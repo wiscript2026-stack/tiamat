@@ -3,6 +3,10 @@ extends RefCounted
 # Notifications are independent of the deployed model. Reading a conversation
 # acknowledges only the events it opened with, never a later delivery.
 const UPDATES := {
+	"staff":["솔빛 공공도서관이 사서 업무 지원을 요청했습니다. 전산 서버에서 의뢰에 첨부된 장부를 읽을 수 있도록 승인했어요.",
+		"사서 의뢰를 열면 전산 정보가 표시됩니다. 장부를 넘겨 가며 같은 번호를 찾고, 행을 눌러 보고서에 근거를 붙여 주세요."],
+	"sql":["두 사서 의뢰에서 보내 준 근거를 검토했습니다. 이제 모델 연구에서 ‘데이터베이스 질의’를 선택할 수 있어요.",
+		"기초 SQL을 연구하면 새 사서 의뢰에서 직접 조회문을 작성할 수 있습니다. 전산 기록은 계속 읽기 전용입니다."],
 	"offer":["하이퍼파라미터를 조정할 수 있도록 실험을 한 번 승인했습니다. Top-k 검색과 빔 탐색 중 한 가지를 고를 수 있어요.",
 		"메인 콘솔에서 연구를 열고 금색 육각형을 선택하세요. 파라미터 예산은 들지 않아요. 한 번 확정하면 다른 설정으로 바꿀 수 없습니다."],
 	"slots":["‘슬롯 채우기’를 배포했습니다. 이제 질문에서 확인할 항목을 나눠 표시할게요.",

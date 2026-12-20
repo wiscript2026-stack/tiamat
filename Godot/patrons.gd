@@ -17,7 +17,7 @@ static func respond(task: Dictionary, data: Dictionary, result: Dictionary) -> v
 		result.reply = task.farewell
 	elif not solved:
 		# React to what has already happened, independent of remaining turns.
-		if data.requests>0:
+		if data.requests>0 and not task.has("staff"):
 			var reaction := "아직 잘 모르겠어요." if data.requests==1 else "계속 되묻게 되니 조금 답답하네요."
 			result.reply = reaction+"\n"+result.reply
 		data.requests+=1

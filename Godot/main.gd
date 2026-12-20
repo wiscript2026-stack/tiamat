@@ -53,13 +53,13 @@ func restore(path: String) -> void:
 	for key in ["music","effects"]: settings[key] = clampi(settings[key],0,100)
 	var where = cfg.get_value("save","stage","")
 	var route = cfg.get_value("save","answers","")
-	if where not in ["boot","talk","core","library","reading"] or route not in ["","1","2","21","22"]: return
-	if where in ["core","library","reading"] and not Dialogue.complete(route): return
+	if where not in ["boot","talk","core","library","reading","staff"] or route not in ["","1","2","21","22"]: return
+	if where in ["core","library","reading","staff"] and not Dialogue.complete(route): return
 	jobs = Assignments.new()
 	jobs.restore(cfg)
 	arrival_tick_ms=-1
-	if where in ["core","library","reading"]:
-		if not jobs.notes.has(jobs.current().id) or (where=="reading" and not jobs.is_reading()): where="core"
+	if where in ["core","library","reading","staff"]:
+		if not jobs.notes.has(jobs.current().id) or (where=="reading" and not jobs.is_reading()) or (where=="staff")!=jobs.is_staff(): where="core"
 	progress = where
 	answers = route if where!="boot" else ""
 
@@ -74,7 +74,7 @@ func save(path := SAVE) -> void:
 	save_error = cfg.save(path) != OK
 
 func _notification(what: int) -> void:
-	if what==NOTIFICATION_WM_CLOSE_REQUEST and (room in ["library","reading"] or jobs.exhausted()):
+	if what==NOTIFICATION_WM_CLOSE_REQUEST and (room in ["library","reading","staff"] or jobs.exhausted()):
 		_sync_response()
 		save()
 
@@ -86,7 +86,7 @@ func _sync_arrivals() -> void:
 	if not jobs.exhausted():
 		arrival_tick_ms=-1
 		return
-	if room not in ["core","event","library","reading","timeout"]: return
+	if room not in ["core","event","library","reading","staff","timeout"]: return
 	var now: int=ticks.call()
 	var ms := now-arrival_tick_ms if arrival_tick_ms>=0 else 0
 	arrival_tick_ms=now
@@ -98,13 +98,13 @@ func _sync_arrivals() -> void:
 			audio.play("receive")
 		elif room=="library":
 			page.reply.queue_redraw()
-		elif room in ["reading","timeout"]:
+		elif room in ["reading","staff","timeout"]:
 			page.queue_redraw()
 
 # Use a monotonic clock. Check input too so a send arriving after the deadline
 # cannot beat the next frame. Entering the console suspends the active note.
 func _sync_response() -> bool:
-	if room not in ["library","reading"] or progress!=room or jobs.is_closed(jobs.active): return false
+	if room not in ["library","reading","staff"] or progress!=room or jobs.is_closed(jobs.active): return false
 	var now: int = ticks.call()
 	var ms := now-last_tick_ms
 	last_tick_ms=now
@@ -167,20 +167,21 @@ func go(next: String) -> void:
 		"core": page = Core.new()
 		"library": page = Library.new()
 		"reading": page = Reader.new()
+		"staff": page = preload("res://staff_terminal.gd").new()
 		"timeout": page = Timeout.new()
-	if room in ["library","reading"]: last_tick_ms=ticks.call()
-	if room in ["boot","talk","core","library","reading","timeout"]:
+	if room in ["library","reading","staff"]: last_tick_ms=ticks.call()
+	if room in ["boot","talk","core","library","reading","staff","timeout"]:
 		progress = "core" if room=="timeout" else room
 		save()
 	audio.update(settings,room)
 	add_child(page)
 	page.start(self)
 	_sync_arrivals()
-	if room in ["talk","event","core","library","reading"]: audio.play("open")
+	if room in ["talk","event","core","library","reading","staff"]: audio.play("open")
 	if settings.motion and not testing:
 		page.modulate.a = 0
 		page.create_tween().tween_property(page,"modulate:a",1.0,.68 if room in ["talk","core"] else .26)
-	if room in ["library","reading"]:
+	if room in ["library","reading","staff"]:
 		warning=ResponseWarning.new()
 		page.add_child(warning)
 		warning.start(self)
@@ -190,7 +191,8 @@ func _input(e: InputEvent) -> void:
 	if not is_instance_valid(page): return
 	if _sync_response(): return
 	if e is InputEventKey and e.pressed:
-		if get_viewport().gui_get_focus_owner() is LineEdit and e.keycode!=KEY_ESCAPE:
+		var focus := get_viewport().gui_get_focus_owner()
+		if (focus is LineEdit or focus is TextEdit) and e.keycode!=KEY_ESCAPE:
 			return
 		if e.echo and e.keycode not in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT]: return
 		match e.keycode:
@@ -204,7 +206,7 @@ func _input(e: InputEvent) -> void:
 				if room=="event":
 					go("core")
 					return
-				if room in ["library","reading","timeout"]:
+				if room in ["library","reading","staff","timeout"]:
 					page.back()
 					return
 				if room=="core" and page.back(): return

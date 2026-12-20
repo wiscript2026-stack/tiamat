@@ -76,6 +76,9 @@ func _reset(applied: bool) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed=2020
 	jobs.collection.populate(rng,{})
+	if key in Lab.SQL:
+		_staff_example()
+		return
 	var index := 0 if key=="index" else 4 if key in ["verify","beam"] else 3
 	jobs.tasks=[Jobs.TASKS[index].duplicate(true)]
 	jobs.arrivals=[1]
@@ -125,10 +128,36 @@ func _reset(applied: bool) -> void:
 			page.tools.entry.text_changed.emit("쪽지")
 	queue_redraw()
 
+func _staff_example() -> void:
+	var task := Jobs.Staff.build("trace","S-21",jobs.collection,0)
+	task.id="Q-021"
+	jobs.tasks=[task]
+	jobs.arrivals=[1]
+	if key!="sql": jobs.lab.owned.append("sql")
+	if key=="complex": jobs.lab.owned.append_array(["join","group"])
+	if after: jobs.lab.owned.append(key)
+	jobs.begin(task)
+	var d := jobs.note()
+	d.ledger=1
+	d.table="scans"
+	d.sql_mode="sql" in d.skills
+	if d.sql_mode:
+		d.query="SELECT * FROM scans WHERE barcode = 'B-032'"
+		if after:
+			match key:
+				"sort": d.query+="\nORDER BY scanned_at DESC LIMIT 1"
+				"complete": d.query="sel"
+				"join": d.query="SELECT c.barcode, s.location, s.scanned_at\nFROM copies c JOIN scans s ON c.barcode = s.barcode\nWHERE c.status = '대출 가능'"
+				"group": d.query="SELECT barcode, COUNT(*) AS scans_count\nFROM scans GROUP BY barcode"
+				"complex": d.query="WITH latest AS (SELECT barcode, MAX(scanned_at) AS last_seen\nFROM scans GROUP BY barcode)\nSELECT * FROM latest WHERE barcode = 'B-032'"
+	go("staff")
+	if key=="complete" and after: page._edited()
+	queue_redraw()
+
 func go(next: String) -> void:
 	_clear_page()
 	room=next
-	page=Library.new() if room=="library" else Reader.new()
+	page=preload("res://staff_terminal.gd").new() if room=="staff" else Library.new() if room=="library" else Reader.new()
 	add_child(page)
 	page.start(self)
 	page.show_behind_parent=true
@@ -226,6 +255,7 @@ func _outline(rect: Rect2) -> void:
 
 func _focus() -> void:
 	if not after: return
+	if room=="staff": return
 	if room=="library":
 		if key=="index" and not page.reply.visible: _outline(page.stacks.SEARCH if page.stacks.visible else page.SEARCH)
 		return
@@ -248,6 +278,9 @@ func _focus() -> void:
 		_outline(page.REVIEW)
 
 func _hint() -> String:
+	if room=="staff" and after:
+		if key=="complete": return "‘sel’ 뒤를 클릭하고 Tab을 누른 뒤, 장부와 열을 입력해 보세요."
+		return "조회문을 바꾸고 실행해 보세요. 결과 행을 누르면 원본 기록을 고정할 수 있습니다."
 	if not after: return "같은 문의에서 ‘연구 후’를 눌러 달라지는 부분을 확인해 보세요."
 	if room=="library":
 		if page.reply.visible: return "선택한 책의 위치와 대출 정보를 확인해 보세요."

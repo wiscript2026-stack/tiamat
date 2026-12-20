@@ -7,6 +7,7 @@ const Patrons := preload("res://patrons.gd")
 const Collection := preload("res://collection.gd")
 const Rotation := preload("res://rotation.gd")
 const Research := preload("res://research.gd")
+const Staff := preload("res://staff_cases.gd")
 var lab := Research.new()
 const DEFAULT_TIMEOUT_SECONDS := 120
 const WARNING_MS := 30_000
@@ -79,6 +80,11 @@ func issued() -> int:
 func patron_totals() -> Dictionary:
 	var totals := {"resolved":done.size(), "departed":departed.size(), "timed_out":timed_out.size()}
 	for record in history.values(): totals[record[0]]+=1
+	for id in lab.staff_ids:
+		if id in history: totals[history[id][0]]-=1
+	for i in tasks.size():
+		if tasks[i].has("staff") and is_closed(i):
+			totals["resolved" if i in done else "departed" if i in departed else "timed_out"]-=1
 	return totals
 
 func exhausted() -> bool:
@@ -147,7 +153,11 @@ func _settle(data: Dictionary, solved: bool) -> void:
 		awards_tenths[task.id]=roundi(maximum*data.best_verified/400.0)
 	# A result can stay on screen while the next group arrives.
 	receipt={"task":task,"reward":reward_tenths(),"solved":solved,"requests":data.requests}
+	if task.has("staff"): lab.record_report(task.id,data.best_verified>0)
 	lab.settle(task.id,data,active in timed_out,history.size()+done.size()+departed.size()+timed_out.size())
+	if lab.staff_ids.is_empty() and pending().any(func(t): return t.has("staff")) and not lab.authorized:
+		lab.authorized=true
+		lab.events.post("staff")
 
 func pending() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
@@ -167,6 +177,9 @@ func accept() -> void:
 func is_reading() -> bool:
 	return current().has("kind")
 
+func is_staff() -> bool:
+	return current().has("staff")
+
 func begin(task: Dictionary) -> void:
 	var index := tasks.find(task)
 	if index<0 or index>=issued() or is_closed(index): return
@@ -175,6 +188,7 @@ func begin(task: Dictionary) -> void:
 		notes[task.id] = _new_note()
 		lab.start(task,notes[task.id])
 		if is_reading(): Reading.setup(task,notes[task.id],{})
+		if is_staff(): Staff.setup(task,notes[task.id],{})
 
 func _new_note() -> Dictionary:
 	var data := {"floor":0, "area":-1, "shelf":"", "place":"", "loan":"", "requests":0,
@@ -236,11 +250,14 @@ func submit() -> Dictionary:
 	if is_closed(active): return {}
 	var data := note()
 	var task := current()
-	var result := Reading.evaluate(task,data) if is_reading() else _lookup(task,data)
+	var result: Dictionary
+	if is_staff(): result=Staff.evaluate(task,data)
+	elif is_reading(): result=Reading.evaluate(task,data)
+	else: result=_lookup(task,data)
 	if data.requests==0: data.first_score=result.score
 	if result.verified: data.best_verified=maxi(data.best_verified,result.score)
 	Patrons.respond(task,data,result)
-	if not is_reading() and result.score<=50: data.low=true
+	if not is_staff() and not is_reading() and result.score<=50: data.low=true
 	if is_reading() and not result.ended and not result.hallucinations.is_empty():
 		data.invented=true
 	sent_count+=1
@@ -332,6 +349,13 @@ func _restore_order(cfg: ConfigFile) -> bool:
 			for p in t.pages:
 				if not p in Texts.PAGES or not Texts.shelf(p) in collection.records: return false
 		elif t.get("target") not in collection.records: return false
+		if t.has("staff"):
+			if t.staff not in Staff.KINDS or not t.get("case_seed") is int or not t.get("next_staff") is Array: return false
+			for key in t.next_staff:
+				if key not in Staff.KINDS: return false
+			var original := Staff.build(t.staff,t.target,collection,t.case_seed)
+			for field in original:
+				if original[field]!=t.get(field): return false
 		if not groups[i] is int or groups[i]<0: return false
 		total+=groups[i]
 		if total<=i or total>mini(Rotation.SIZE,i+Rotation.QUEUE_LIMIT): return false
@@ -433,4 +457,5 @@ func restore(cfg: ConfigFile) -> void:
 		for key in ["place","loan"]:
 			if data.get(key) in collection.records: clean[key] = data[key]
 		if task.has("kind"): Reading.setup(task,clean,data)
+		if task.has("staff"): Staff.setup(task,clean,data)
 		notes[task.id] = clean

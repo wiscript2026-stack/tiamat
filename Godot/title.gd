@@ -148,7 +148,7 @@ func _draw() -> void:
 	var status := "학습 대기 중"
 	if game.progress=="talk": status="대화 연결 중"
 	elif game.progress=="core": status="모델 가동 중"
-	elif game.progress in ["reading","library"]: status="임무 진행 중"
+	elif game.progress in ["reading","library","staff"]: status="임무 진행 중"
 	draw_circle(Vector2(1405,774),4,MINT)
 	label(status,1415,773,16,PALE,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,115)
 	keycap("↑ ↓","이동",71,840)
