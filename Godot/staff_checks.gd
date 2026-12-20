@@ -64,11 +64,11 @@ static func verify(check: Callable) -> void:
 			if n==2: check.call(run.lab.template==d.query,"template restored")
 			Staff.pin(task,run.note(),solution.pins.front())
 			check.call(RotationChecks._solve(run),"staff resubmission accepted")
-	check.call(Staff.KINDS.all(func(kind):return kind in seen) and run.lab.events.pending.count("sql")==1,"all three requests without replacement and single event")
+	check.call(seen.all(func(kind):return kind in Staff.KINDS and seen.count(kind)==1) and run.lab.events.pending.count("sql")==1,"first three requests without replacement and single event")
 	var expired := example("trace",[])
 	expired.advance_response(120000)
 	check.call(expired.lab.verified_reports.is_empty() and expired.balance_tenths()==0,"unanswered timeout cannot unlock research")
-	for kind in Staff.KINDS:
+	for kind in Staff.BOOK_CASES:
 		var manual := example(kind,[])
 		var q := example(kind,Lab.SQL)
 		var t := manual.current()
@@ -112,3 +112,110 @@ static func verify(check: Callable) -> void:
 	check.call(group.rows==[[6,5]] and group.refs[0].size()==6,"count nulls and retain contributing sources")
 	var total := SQL.run("SELECT SUM(waiting), MIN(waiting), MAX(waiting) FROM holds",example("buy",[]).current().ledgers,Lab.SQL)
 	check.call(total.rows==[[28,4,9]],"numeric aggregate")
+	_more_reports(check)
+
+const Reports := Staff.Reports
+const SORT_QUERY := "SELECT hold_id, barcode, waiting FROM pickup WHERE picked_at IS NULL AND expires_at < '09:30' ORDER BY waiting DESC, expires_at"
+const JOIN_QUERY := "SELECT i.issue_id, i.issue_no, i.claim_on FROM issues i LEFT JOIN receipts r ON i.issue_id = r.issue_id AND r.status = '입고' WHERE i.form = '단독' AND r.issue_id IS NULL"
+const GROUP_QUERY := "SELECT activity, SUM(qty) AS total FROM counts WHERE period = '2020-08' AND status = '확정' GROUP BY activity"
+const PICK_QUERY := "SELECT p.hold_id, p.barcode, p.waiting FROM pickup p LEFT JOIN extensions e ON p.hold_id=e.hold_id AND e.decision='승인' WHERE p.picked_at IS NULL AND p.expires_at < '09:30' AND (e.new_until IS NULL OR e.new_until < '09:30') ORDER BY p.waiting DESC, p.expires_at"
+const ISSUE_QUERY := "SELECT i.issue_id FROM issues i WHERE i.form='단독' AND i.claim_on<='2020-09-14' AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.issue_id=i.issue_id AND r.status='입고')"
+const MONTH_QUERY := "SELECT SUM(qty) AS monthly FROM counts WHERE period='2020-08' AND status='확정' AND activity IN ('신규','연장')"
+
+static func _more_reports(check: Callable) -> void:
+	var pickup := example("pickup",[]).current()
+	var issues := example("issues",[]).current()
+	var monthly := example("monthly",[]).current()
+	for item in [[pickup,SORT_QUERY,"sort"],[issues,JOIN_QUERY,"join"],[monthly,GROUP_QUERY,"group"]]:
+		var ledgers: Dictionary=item[0].ledgers
+		var simple: String="SELECT * FROM "+item[0].list[0]
+		check.call(SQL.run(simple,ledgers,[]).has("error") and SQL.run(simple,ledgers,["sql"]).rows.size()==ledgers[item[0].list[0]].rows.size(),"basic access "+item[0].staff)
+		check.call(SQL.run(item[1],ledgers,["sql"]).has("error") and not SQL.run(item[1],ledgers,["sql",item[2]]).has("error"),"independent SQL unlock "+item[2])
+	var ordered := SQL.run(SORT_QUERY,pickup.ledgers,["sql","sort"])
+	check.call(ordered.rows.map(func(a): return a[0])==["H13","H11","H16","H12"],"include unverified approval, exclude exact deadline and collected")
+	var moved := SQL.run(PICK_QUERY,pickup.ledgers,["sql","sort","join"])
+	check.call(moved.rows.map(func(a): return a[1])==["B-711","B-773","B-804"],"approved extension vs application")
+	var missing := SQL.run(JOIN_QUERY,issues.ledgers,["sql","join"])
+	check.call(missing.rows.size()==2 and missing.rows.all(func(a): return a[0] in ["I81","I91"]),"returned, received, too early and special issues")
+	check.call(SQL.run(ISSUE_QUERY,issues.ledgers,Lab.SQL).rows==[["I81"]],"claim window and absence in receipt register")
+	var total := SQL.run(MONTH_QUERY,monthly.ledgers,["sql","sort","group"])
+	check.call(total.rows==[[104]] and total.refs[0].size()==6,"monthly circulation counts exclude cancellations, reading room, September")
+	var m := example("monthly",[])
+	for src in Staff.solution(m.current()).pins: Staff.pin(m.current(),m.note(),src)
+	var d := m.note()
+	d.desk=["신규"]
+	d.month=["신규","연장"]
+	d.cause=0
+	d.action=1
+	var sums := Reports.totals(m.current(),d)
+	check.call(sums.desk==86 and sums.month==104 and sums["연장"]==18,"manual grouped subtotals")
+	m.advance_response(95000)
+	check.call(m.submit().score==90 and d.remaining_ms==120000 and d.pins.size()==7,"wrong disposition preserves evidence and resets time")
+	d.action=0
+	check.call(m.submit().score==100 and m.reward_tenths()==24,"settle corrected monthly report")
+	var flags := {}
+	for kind in Reports.KINDS:
+		var solvable := true
+		for seed_value in 100:
+			var j := Jobs.new()
+			var t := Staff.build(kind,"",j.collection,seed_value)
+			t.id="Q-001"
+			j.tasks=[t]
+			j.arrivals=[1]
+			j.begin(t)
+			var answer := Staff.solution(t)
+			if not RotationChecks._solve(j) or j.reward_tenths()!=(23 if kind=="pickup" else 26):
+				solvable=false
+				break
+			var original := j.note()
+			var loaded := {"skills":[]}
+			Staff.setup(t,loaded,original)
+			for key in loaded:
+				if loaded[key]!=original[key]: solvable=false
+			if Staff.evaluate(t,loaded).score!=100: solvable=false
+			match kind:
+				"pickup":
+					if answer.action==1: flags.empty_pickup=true
+					if answer.priorities.size()==2:
+						loaded.priority=answer.priorities[1]
+						flags.tie=Staff.evaluate(t,loaded).score==100
+					elif not answer.priorities.is_empty():
+						var src: String=answer.priorities.front()
+						loaded.routes[src]=1-loaded.routes[src]
+						if Staff.evaluate(t,loaded).score==100: solvable=false
+				"issues":
+					if answer.action==1: flags.none=true
+					if answer.action==2: flags.partial=true
+					if Staff.selected(loaded,"issues").size()>1: flags.multiple=true
+					Staff.pin(t,loaded,"receipts/0")
+					if Staff.ready(t,loaded) or Staff.evaluate(t,loaded).score==100: solvable=false
+				"monthly":
+					flags["cause"+str(answer.cause)]=true
+					loaded.cause=(loaded.cause+1)%4
+					if Staff.evaluate(t,loaded).score!=85: solvable=false
+		check.call(solvable,"100 varied ledgers, save, correct and incorrect reports "+kind)
+	check.call(flags.size()==9 and flags.values().all(func(v):return v),"empty lists, ties, batch claims, sync lag, four reporting differences")
+	_rotation(check)
+
+static func _rotation(check: Callable) -> void:
+	var run := Jobs.new()
+	run.new_run(Jobs.new(),397501)
+	var seen := []
+	for n in 12:
+		var t := find_report(run)
+		check.call(t.staff not in seen.slice(maxi(0,n-2)) and t.difficulty==Staff.difficulty(t.staff),"recent staff exclusions and tier")
+		seen.append(t.staff)
+		run.begin(t)
+		check.call(RotationChecks._solve(run),"complete report "+t.staff)
+		run=reload_run(run)
+		if n%6==5: check.call(Staff.KINDS.all(func(k):return k in seen.slice(n-5)),"all six without replacement")
+	var old := run.tasks.duplicate(true)
+	check.call(run.train("sql") and run.train("sort") and run.tasks==old,"training leaves issued tasks unchanged")
+	run=reload_run(run)
+	check.call(run.preferred_staff==["pickup"],"research preference survives resume")
+	for n in 3:
+		var task := find_report(run)
+		run.begin(task)
+		if task.staff=="pickup": break
+		RotationChecks._solve(run)
+	check.call(run.current().staff=="pickup" and "sort" in run.note().skills and run.preferred_staff.is_empty(),"prioritize a relevant new request without breaking recent exclusion")

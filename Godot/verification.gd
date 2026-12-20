@@ -1733,6 +1733,7 @@ func run(controller) -> void:
 	await _research_ui(scratch)
 	StaffChecks.verify(_check)
 	await _staff_ui(scratch)
+	await _new_staff_ui()
 	print("RESULT ",passed,"/",passed+failed," failed=",failed)
 	get_tree().quit(1 if failed else 0)
 
@@ -1793,7 +1794,7 @@ func _staff_ui(path: String) -> void:
 	_check(app.jobs.note().warned,"warning on report")
 	_elapse(30000)
 	_check(app.room=="timeout" and app.jobs.receipt.task.has("staff"),"deadline on SQL screen")
-	for kind in Staff.KINDS:
+	for kind in Staff.BOOK_CASES:
 		app.jobs=StaffChecks.example(kind,[])
 		app.go("staff")
 		var task: Dictionary=app.jobs.current()
@@ -1867,3 +1868,86 @@ func _staff_ui(path: String) -> void:
 	_check(screen.reply.score==100,"join to original records to report")
 	app.go("core")
 	if FileAccess.file_exists(path): DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+# Complete the example reports without consulting the grading solution. Both
+# paths use the terminal's pin, edit, inspect, review and send interactions.
+func _new_staff_ui() -> void:
+	for kind in Staff.Reports.KINDS:
+		for sql in [false,true]:
+			app.jobs=StaffChecks.example(kind,Jobs.Research.SQL if sql else [])
+			app.go("staff")
+			var screen=app.page
+			var task: Dictionary=screen.task
+			var d: Dictionary=screen.d
+			_check((screen.editor!=null)==sql,"terminal capability "+kind)
+			if sql:
+				screen._act("switch")
+				var query: String={"pickup":StaffChecks.PICK_QUERY,"issues":StaffChecks.JOIN_QUERY,"monthly":StaffChecks.GROUP_QUERY}[kind]
+				screen.editor.replace_query(query)
+				screen.execute()
+				await _shot("staff-"+kind+"-sql")
+				for i in screen.results.rows.size():
+					var a: Array=screen.results.rows[i]
+					if kind=="issues" and a[0]!="I81": continue
+					if kind=="monthly" and a[0]=="관내": continue
+					screen._act("inspect/"+str(i))
+					if kind=="monthly":
+						_check(screen.sources.size()==3,"activity subtotal keeps three source rows")
+						await _shot("staff-monthly-sources")
+						if gallery!="": _click(1072,286)
+						else: screen._act("bundle")
+						_check(screen.mode=="","bundle attached")
+					else:
+						screen._act("pin/"+screen.sources.front())
+						screen.back()
+				screen._act("switch")
+			else:
+				var key: String=task.list[0]
+				for i in task.ledgers[key].rows.size():
+					var a: Array=task.ledgers[key].rows[i]
+					if i==6:
+						await _shot("staff-monthly-first")
+						_key(KEY_PAGEDOWN)
+					if kind=="pickup" and a[0] not in ["H11","H12","H16"]: continue
+					if kind=="issues" and a[0]!="I81": continue
+					if kind=="monthly" and (a[0]!="2020-08" or a[2]=="관내" or a[3]!="확정"): continue
+					_key(KEY_1+i%6)
+				if kind=="monthly":
+					await _shot("staff-monthly-next")
+					_key(KEY_PAGEUP)
+			if kind=="monthly":
+				_key(KEY_RIGHT)
+				for i in task.ledgers.report_rules.rows.size():
+					if task.ledgers.report_rules.rows[i][0]=="2020-08": _key(KEY_1+i)
+				screen._act("activity/desk/신규")
+				screen._act("activity/month/신규")
+				screen._act("activity/month/연장")
+				screen._act("cause/0")
+				screen._act("choice/0")
+				_key(KEY_LEFT)
+				_check(d.pins.size()==7 and Staff.Reports.totals(task,d).month==104,"monthly activity selection from both pages")
+				screen._act("subtotal/신규")
+				await _shot("staff-monthly-subtotal")
+				var pin: String="pin/"+screen.sources.front()
+				screen._act(pin)
+				_check(screen.mode=="subtotal" and screen.sources.size()==3 and Staff.Reports.totals(task,d).month<104,"remove a subtotal source")
+				screen._act(pin)
+				screen.back()
+			else:
+				screen._act("register")
+				await _shot("staff-"+kind+"-register")
+				if gallery!="": _click(786,715)
+				else: screen._act("attach")
+				if kind=="pickup":
+					for src in Staff.selected(d,"pickup"):
+						var code: String=Staff.row(task,src)[1]
+						screen._act("route/"+("1" if code=="B-804" else "0")+"/"+src)
+						if code=="B-711": screen._act("priority/"+src)
+			await _shot("staff-"+kind)
+			_key(KEY_R)
+			_check(screen.mode=="review","ready from terminal "+kind)
+			if screen.mode!="review": continue
+			await _shot("staff-"+kind+"-review")
+			screen._act("send")
+			_check(screen.reply.get("score")==100 and app.jobs.reward_tenths()==(23 if kind=="pickup" else 26),"full report with equal rewards "+kind+" SQL "+str(sql))
+	app.go("core")

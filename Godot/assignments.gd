@@ -36,6 +36,8 @@ const TASKS := [
 var tasks: Array = TASKS
 var collection := Collection.new()
 var arrivals := []
+const STAFF_PRACTICE := {"sort":"pickup","join":"issues","group":"monthly"}
+var preferred_staff := []
 const REFILL_MS := 5000
 const OUTCOMES := ["resolved","departed","timed_out"]
 # Retain one compact outcome and award per past ID, not its passages or draft.
@@ -94,7 +96,7 @@ func advance_arrivals(ms: int) -> bool:
 	if not exhausted(): return false
 	refill_ms=maxi(0,refill_ms-maxi(ms,0))
 	if refill_ms>0: return false
-	var order := Rotation.new().refill(collection,tasks,history.size()+tasks.size(),not rotating())
+	var order := Rotation.new().refill(collection,tasks,history.size()+tasks.size(),not rotating(),preferred_staff)
 	carried_tenths=earned_tenths()
 	for i in tasks.size():
 		var id: String=tasks[i].id
@@ -102,6 +104,8 @@ func advance_arrivals(ms: int) -> bool:
 		history[id]=[outcome,awards_tenths.get(id,0)]
 	tasks=order.tasks
 	arrivals=order.arrivals
+	for task in tasks:
+		if task.has("staff"): preferred_staff.erase(task.staff)
 	more=false
 	reading_open=false
 	active=0
@@ -125,7 +129,9 @@ func balance_tenths() -> int:
 	return earned_tenths()-lab.spent()
 
 func train(key: String) -> bool:
-	return lab.purchase(key,balance_tenths())
+	if not lab.purchase(key,balance_tenths()): return false
+	if key in STAFF_PRACTICE: preferred_staff.append(STAFF_PRACTICE[key])
+	return true
 
 func reanalyze() -> bool:
 	if not is_reading() or is_closed(active) or not lab.can_extract(note()): return false
@@ -300,6 +306,7 @@ func store(cfg: ConfigFile) -> void:
 		cfg.set_value("run","shelves",collection.snapshot())
 		cfg.set_value("run","tasks",tasks.duplicate(true))
 		cfg.set_value("run","arrivals",arrivals.duplicate())
+		cfg.set_value("run","preferred_staff",preferred_staff.duplicate())
 	elif cfg.has_section("run"): cfg.erase_section("run")
 	cfg.set_value("tiamat","default_timeout_seconds",DEFAULT_TIMEOUT_SECONDS)
 	cfg.set_value("tiamat","timeout_seconds",timeout_seconds)
@@ -348,11 +355,14 @@ func _restore_order(cfg: ConfigFile) -> bool:
 			if t.kind not in [2,3,4] or not t.get("pages") is Array or t.pages.is_empty(): return false
 			for p in t.pages:
 				if not p in Texts.PAGES or not Texts.shelf(p) in collection.records: return false
+		elif t.get("staff") in Staff.Reports.KINDS:
+			if t.get("target")!="": return false
 		elif t.get("target") not in collection.records: return false
 		if t.has("staff"):
 			if t.staff not in Staff.KINDS or not t.get("case_seed") is int or not t.get("next_staff") is Array: return false
 			for key in t.next_staff:
 				if key not in Staff.KINDS: return false
+			if t.get("previous_staff","")!="" and t.previous_staff not in Staff.KINDS: return false
 			var original := Staff.build(t.staff,t.target,collection,t.case_seed)
 			for field in original:
 				if original[field]!=t.get(field): return false
@@ -371,6 +381,7 @@ func restore(cfg: ConfigFile) -> void:
 	lab=Research.new()
 	receipt={}
 	history={}
+	preferred_staff=[]
 	carried_tenths=0
 	refill_ms=REFILL_MS
 	tasks=TASKS
@@ -425,6 +436,10 @@ func restore(cfg: ConfigFile) -> void:
 	for i in tasks.size():
 		if is_closed(i): closed_ids.append(tasks[i].id)
 	lab.restore(cfg,earned_tenths(),closed_ids)
+	var preferences = cfg.get_value("run","preferred_staff",[])
+	if preferences is Array:
+		for kind in preferences:
+			if kind not in preferred_staff and STAFF_PRACTICE.find_key(kind) in lab.owned: preferred_staff.append(kind)
 	var last := issued()-1
 	active = clampi(int(cfg.get_value("library","active",0)),0,last)
 	for task in pending():

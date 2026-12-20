@@ -22,6 +22,16 @@ static func _solve(jobs: Jobs) -> bool:
 		var report := Jobs.Staff.solution(t)
 		for src in report.pins: Jobs.Staff.pin(t,d,src)
 		d.action=report.action
+		match t.staff:
+			"pickup":
+				d.routes=report.routes
+				if report.priorities: d.priority=report.priorities[0]
+			"issues": Jobs.Staff.Reports.attach_register(t,d)
+			"monthly":
+				d.desk=report.desk
+				d.month=report.month
+				d.cause=report.cause
+		if not Jobs.Staff.ready(t,d): return false
 	elif jobs.is_reading():
 		var solution := answer(t)
 		if solution.size()!=2: return false

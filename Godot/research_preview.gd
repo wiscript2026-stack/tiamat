@@ -129,7 +129,8 @@ func _reset(applied: bool) -> void:
 	queue_redraw()
 
 func _staff_example() -> void:
-	var task := Jobs.Staff.build("trace","S-21",jobs.collection,0)
+	var kind: String=Jobs.STAFF_PRACTICE.get(key,"trace")
+	var task := Jobs.Staff.build(kind,Jobs.Staff.EXAMPLES[kind],jobs.collection,0)
 	task.id="Q-021"
 	jobs.tasks=[task]
 	jobs.arrivals=[1]
@@ -138,17 +139,17 @@ func _staff_example() -> void:
 	if after: jobs.lab.owned.append(key)
 	jobs.begin(task)
 	var d := jobs.note()
-	d.ledger=1
-	d.table="scans"
-	d.sql_mode="sql" in d.skills
+	d.ledger=1 if kind=="trace" else 0
+	d.table=task.list[d.ledger]
+	d.sql_mode="sql" in d.skills and (after or kind=="trace")
 	if d.sql_mode:
 		d.query="SELECT * FROM scans WHERE barcode = 'B-032'"
 		if after:
 			match key:
-				"sort": d.query+="\nORDER BY scanned_at DESC LIMIT 1"
+				"sort": d.query="SELECT hold_id, barcode, waiting FROM pickup\nWHERE picked_at IS NULL AND expires_at < '09:30'\nORDER BY waiting DESC, expires_at"
 				"complete": d.query="sel"
-				"join": d.query="SELECT c.barcode, s.location, s.scanned_at\nFROM copies c JOIN scans s ON c.barcode = s.barcode\nWHERE c.status = '대출 가능'"
-				"group": d.query="SELECT barcode, COUNT(*) AS scans_count\nFROM scans GROUP BY barcode"
+				"join": d.query="SELECT i.issue_id, i.issue_no, i.claim_on FROM issues i\nLEFT JOIN receipts r ON i.issue_id=r.issue_id AND r.status='입고'\nWHERE i.form='단독' AND r.issue_id IS NULL"
+				"group": d.query="SELECT activity, SUM(qty) AS total FROM counts\nWHERE period='2020-08' AND status='확정'\nGROUP BY activity"
 				"complex": d.query="WITH latest AS (SELECT barcode, MAX(scanned_at) AS last_seen\nFROM scans GROUP BY barcode)\nSELECT * FROM latest WHERE barcode = 'B-032'"
 	go("staff")
 	if key=="complete" and after: page._edited()
@@ -279,6 +280,9 @@ func _focus() -> void:
 
 func _hint() -> String:
 	if room=="staff" and after:
+		if key=="sort": return "대기 순으로 정렬했어요. 먼저 연장 처리 장부에서 승인된 예약을 확인하세요."
+		if key=="join": return "입고되지 않은 호만 남았어요. 문의 가능일을 보고 발행번호를 골라 보세요."
+		if key=="group": return "활동별 합계를 눌러 창구별 원본을 한꺼번에 고정해 보세요."
 		if key=="complete": return "‘sel’ 뒤를 클릭하고 Tab을 누른 뒤, 장부와 열을 입력해 보세요."
 		return "조회문을 바꾸고 실행해 보세요. 결과 행을 누르면 원본 기록을 고정할 수 있습니다."
 	if not after: return "같은 문의에서 ‘연구 후’를 눌러 달라지는 부분을 확인해 보세요."

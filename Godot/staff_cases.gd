@@ -1,30 +1,33 @@
-extends RefCounted
+extends "res://staff_ledger.gd"
 
 # The staff terminal and SQL evaluator both read this one immutable case file.
 const Catalog := preload("res://catalog.gd")
-const Collection := preload("res://collection.gd")
-const KINDS := ["trace","merge","buy"]
-const EXAMPLES := {"trace":"S-21","merge":"C-12","buy":"A-12"}
+const Reports := preload("res://staff_reports.gd")
+const BOOK_CASES := ["trace","merge","buy"]
+const KINDS := BOOK_CASES + Reports.KINDS
+const EXAMPLES := {"trace":"S-21","merge":"C-12","buy":"A-12","pickup":"","issues":"","monthly":""}
 const MAX_QUERY := 1800
+
+static func difficulty(kind: String) -> int:
+	return 2 if kind in ["trace","pickup"] else 3
 
 static func eligible(kind: String, book: Dictionary) -> bool:
 	if kind=="trace": return book.stock==1 and book.total==2 and book.due!="관내"
 	if kind=="merge": return book.year<=2018
 	return book.due!="관내"
 
-static func _ledger(t: Dictionary, key: String, title: String, fields: String, headings: String, rows: Array, count: int, rng: RandomNumberGenerator) -> void:
-	Collection.shuffle(rows,rng)
-	t.ledgers[key]={"title":title,"cols":Array(fields.split(" ")),"labels":Array(headings.split(" ")),"rows":rows,"need":count}
-	t.list.append(key)
-
 static func build(kind: String, id: String, books: Collection, seed_value: int) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed=seed_value
-	var book := books.book(id)
-	var t := {"staff":kind,"target":id,"targets":[id],"title":book.title,"case_seed":seed_value,
-		"difficulty":2 if kind=="trace" else 3,"patron":1,"signature":"staff/"+kind+"/"+id,
+	var t := {"staff":kind,"target":id,"targets":[id],"case_seed":seed_value,
+		"difficulty":difficulty(kind),"patron":1,"signature":"staff/"+kind+"/"+id,
 		"ledgers":{},"list":[],"choices":[],"farewell":"제가 이어서 장부를 확인하겠습니다. 보고는 여기서 마칠게요.",
 		"timeout_reply":"회신이 늦어져서 담당자가 직접 확인하기로 했어요."}
+	if kind in Reports.KINDS:
+		Reports.build(t,rng)
+		return t
+	var book := books.book(id)
+	t.title=book.title
 	var other_id := "A-13" if id!="A-13" else "Y-11"
 	var other := books.book(other_id)
 	var sample: bool=id==EXAMPLES[kind] and seed_value==0
@@ -104,19 +107,10 @@ static func build(kind: String, id: String, books: Collection, seed_value: int) 
 		t.answer=t.choices.find(correct)
 	return t
 
-static func ref(key: String, index: int) -> String:
-	return key+"/"+str(index)
-
-static func row(t: Dictionary, source: String) -> Array:
-	var key := source.get_slice("/",0)
-	if not key in t.ledgers: return []
-	var i := int(source.get_slice("/",1))
-	var rows: Array=t.ledgers[key].rows
-	return rows[i] if i>=0 and i<rows.size() and ref(key,i)==source else []
-
 static func describe(t: Dictionary, source: String) -> String:
 	var a := row(t,source)
 	var key := source.get_slice("/",0)
+	if t.staff in Reports.KINDS: return Reports.describe(key,a)
 	match key:
 		"copies": return "%s  ·  %s  ·  %s" % [a[0],a[3],a[4]]
 		"scans": return "%s  ·  %s  ·  %s" % [a[0],a[1].substr(5),a[2] if a[2]!=null else "미상"]
@@ -124,16 +118,15 @@ static func describe(t: Dictionary, source: String) -> String:
 		"editions": return "%s  ·  %s  ·  %s  ·  %s" % [a[0],a[1],a[2],a[3]]
 	return "%s  ·  %s %d  ·  %s %d" % [a[0],t.ledgers[key].labels[2],a[2],t.ledgers[key].labels[3],a[3]]
 
-static func selected(d: Dictionary, key: String) -> Array:
-	return d.pins.keys().filter(func(src): return src.begins_with(key+"/"))
-
 static func pin(t: Dictionary, d: Dictionary, source: String, query := "") -> void:
-	if d.pins.erase(source): return
 	if row(t,source).is_empty(): return
-	var key := source.get_slice("/",0)
-	var existing := selected(d,key)
-	if existing.size()>=t.ledgers[key].need: d.pins.erase(existing.front())
-	d.pins[source]=query
+	if not d.pins.erase(source):
+		var key := source.get_slice("/",0)
+		var existing := selected(d,key)
+		var limit: int=t.ledgers[key].need
+		if limit>0 and existing.size()>=limit: d.pins.erase(existing.front())
+		d.pins[source]=query
+	if t.staff in Reports.KINDS: Reports.pin_changed(t,d,source)
 
 static func setup(t: Dictionary,d: Dictionary,saved: Dictionary) -> void:
 	d.pins={}
@@ -141,18 +134,22 @@ static func setup(t: Dictionary,d: Dictionary,saved: Dictionary) -> void:
 	if d.ledger<0: d.ledger=0
 	d.table=t.list[d.ledger]
 	d.action=-1
-	if saved.get("action") is int and saved.action in range(10 if t.staff=="buy" else t.choices.size()): d.action=saved.action
+	var count: int=10 if t.staff=="buy" else 2 if t.staff=="monthly" else t.choices.size()
+	if saved.get("action") is int and saved.action in range(count): d.action=saved.action
 	d.sql_mode="sql" in d.skills and saved.get("sql_mode")==true
 	d.query=str(saved.get("query","")).left(MAX_QUERY)
 	if saved.get("pins") is Dictionary:
 		for src in saved.pins:
 			if src is String: pin(t,d,src,str(saved.pins[src]).left(MAX_QUERY))
+	if t.staff in Reports.KINDS: Reports.setup(t,d,saved)
 
 static func ready(t: Dictionary,d: Dictionary) -> bool:
+	if t.staff in Reports.KINDS: return Reports.pending_step(t,d)==""
 	return d.action>=0 and t.list.all(func(key):return selected(d,key).size()==t.ledgers[key].need)
 
 static func recommendation(t: Dictionary,d: Dictionary) -> String:
 	if d.action<0: return "판단을 선택해 주세요"
+	if t.staff in Reports.KINDS: return Reports.recommendation(t,d)
 	if t.staff=="buy": return "추가 구입  %d권" % d.action if d.action else "추가 구입 보류  ·  0권"
 	var text: String=t.choices[d.action]
 	if t.staff=="merge" and selected(d,"records").size()==2:
@@ -164,6 +161,7 @@ static func recommendation(t: Dictionary,d: Dictionary) -> String:
 # Recompute from the same data the player can inspect. Never award points
 # for query text, the order of a pair, or merely seeing an unfiltered result.
 static func solution(t: Dictionary) -> Dictionary:
+	if t.staff in Reports.KINDS: return Reports.solution(t)
 	var wanted := []
 	var action: int=t.get("answer",0)
 	var tables: Dictionary=t.ledgers
@@ -200,6 +198,7 @@ static func solution(t: Dictionary) -> Dictionary:
 	return {"pins":wanted,"action":action}
 
 static func evaluate(t: Dictionary,d: Dictionary) -> Dictionary:
+	if t.staff in Reports.KINDS: return Reports.evaluate(t,d)
 	var answer := solution(t)
 	var score := 0
 	var matched := 0

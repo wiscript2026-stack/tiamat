@@ -110,14 +110,14 @@ func build(collection: Collection, old: Array, issued: int, seed_value: int, old
 	books.populate(rng,old_shelves)
 	return _assign(old,issued)
 
-func refill(collection: Collection, old: Array, offset: int, legacy: bool) -> Dictionary:
+func refill(collection: Collection, old: Array, offset: int, legacy: bool, preferred: Array) -> Dictionary:
 	rng.randomize()
 	books=collection
 	# A fixed-order legacy save only contains the original 27 books.
 	if legacy: books.populate(rng,{})
-	return _assign(old,old.size(),offset)
+	return _assign(old,old.size(),offset,preferred)
 
-func _assign(old: Array, issued: int, offset := 0) -> Dictionary:
+func _assign(old: Array, issued: int, offset := 0, preferred := []) -> Dictionary:
 	var prior := []
 	for i in old.size():
 		var t: Dictionary=old[i]
@@ -129,16 +129,34 @@ func _assign(old: Array, issued: int, offset := 0) -> Dictionary:
 	# Shuffle without replacement across batches, including after a reload.
 	var bag := []
 	var last := ""
+	var prior_staff := ""
 	for task in old:
 		if task.has("staff"):
 			last=task.staff
-			if offset>0: bag=task.next_staff.duplicate()
+			if offset>0:
+				prior_staff=task.get("previous_staff","")
+				bag=task.next_staff.duplicate()
+				# 0.12 bags contain book cases only. Keep the current six jobs intact.
+				if not task.has("previous_staff"):
+					bag.append_array(Staff.Reports.KINDS)
+					Collection.shuffle(bag,rng)
 	if bag.is_empty():
 		bag=Staff.KINDS.duplicate()
 		Collection.shuffle(bag,rng)
-		if bag.back()==last: bag.push_front(bag.pop_back())
-	var kind: String=bag.pop_back()
-	var tier_needed := 2 if kind=="trace" else 3
+	var recent := [last,prior_staff]
+	var kind := ""
+	for requested in preferred:
+		if requested not in recent:
+			kind=requested
+			break
+	if kind=="":
+		for i in range(bag.size()-1,-1,-1):
+			if bag[i] not in recent:
+				kind=bag[i]
+				break
+	if kind=="": kind=bag.back()
+	bag.erase(kind)
+	var tier_needed := Staff.difficulty(kind)
 	var order := []
 	var slots := []
 	while slots.is_empty():
@@ -178,13 +196,16 @@ func _assign(old: Array, issued: int, offset := 0) -> Dictionary:
 			used[id]=true
 			recent_shelves.append(Catalog.stack(id))
 			recent_rooms.append(id.left(1))
-	var options := []
-	for id in books.records:
-		if not used.has(id) and Staff.eligible(kind,books.book(id)): options.append(id)
-	var target: String=Staff.EXAMPLES[kind] if offset==0 and Staff.EXAMPLES[kind] in options else _pick(options)
-	var staff := Staff.build(kind,target,books,0 if offset==0 else rng.randi())
+	var target := ""
+	if kind in Staff.BOOK_CASES:
+		var options := []
+		for id in books.records:
+			if not used.has(id) and Staff.eligible(kind,books.book(id)): options.append(id)
+		target=Staff.EXAMPLES[kind] if offset==0 and Staff.EXAMPLES[kind] in options else _pick(options)
+	var staff := Staff.build(kind,target,books,0 if offset==0 and kind in Staff.BOOK_CASES else rng.randi())
 	staff.id="Q-%03d" % (offset+staff_index+1)
 	staff.next_staff=bag
+	staff.previous_staff=last
 	tasks[staff_index]=staff
 	return {"tasks":tasks,"arrivals":_draw_arrivals()}
 
