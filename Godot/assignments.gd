@@ -6,6 +6,8 @@ const Reading := preload("res://reading_rules.gd")
 const Patrons := preload("res://patrons.gd")
 const Collection := preload("res://collection.gd")
 const Rotation := preload("res://rotation.gd")
+const Research := preload("res://research.gd")
+var lab := Research.new()
 const DEFAULT_TIMEOUT_SECONDS := 120
 const WARNING_MS := 30_000
 # Fixed path retained for 0.7 saves and the future tutorial.
@@ -33,6 +35,13 @@ const TASKS := [
 var tasks: Array = TASKS
 var collection := Collection.new()
 var arrivals := []
+const REFILL_MS := 5000
+const OUTCOMES := ["resolved","departed","timed_out"]
+# Retain one compact outcome and award per past ID, not its passages or draft.
+var history := {}
+var carried_tenths := 0
+var refill_ms := REFILL_MS
+var receipt := {}
 var active := 0
 var more := false
 var reading_open := false
@@ -68,15 +77,55 @@ func issued() -> int:
 # TIAMAT events can read these totals from the saved mission IDs. Derive them
 # on demand so restoring or revisiting a closed request cannot double-count it.
 func patron_totals() -> Dictionary:
-	return {"resolved":done.size(), "departed":departed.size(), "timed_out":timed_out.size()}
+	var totals := {"resolved":done.size(), "departed":departed.size(), "timed_out":timed_out.size()}
+	for record in history.values(): totals[record[0]]+=1
+	return totals
+
+func exhausted() -> bool:
+	return done.size()+departed.size()+timed_out.size()==tasks.size()
+
+func advance_arrivals(ms: int) -> bool:
+	if not exhausted(): return false
+	refill_ms=maxi(0,refill_ms-maxi(ms,0))
+	if refill_ms>0: return false
+	var order := Rotation.new().refill(collection,tasks,history.size()+tasks.size(),not rotating())
+	carried_tenths=earned_tenths()
+	for i in tasks.size():
+		var id: String=tasks[i].id
+		var outcome := "resolved" if i in done else "departed" if i in departed else "timed_out"
+		history[id]=[outcome,awards_tenths.get(id,0)]
+	tasks=order.tasks
+	arrivals=order.arrivals
+	more=false
+	reading_open=false
+	active=0
+	notes.clear()
+	awards_tenths.clear()
+	done.clear()
+	departed.clear()
+	timed_out.clear()
+	refill_ms=REFILL_MS
+	return true
 
 func is_closed(index: int) -> bool:
 	return index in done or index in departed or index in timed_out
 
-func balance_tenths() -> int:
-	var total := 0
+func earned_tenths() -> int:
+	var total := carried_tenths
 	for id in awards_tenths: total+=awards_tenths[id]
 	return total
+
+func balance_tenths() -> int:
+	return earned_tenths()-lab.spent()
+
+func train(key: String) -> bool:
+	return lab.purchase(key,balance_tenths())
+
+func reanalyze() -> bool:
+	if not is_reading() or is_closed(active) or not lab.can_extract(note()): return false
+	if not Reading.consult(note()): return false
+	if "legacy" not in note().skills: lab.used=true
+	return true
 
 func reward_tenths() -> int:
 	return awards_tenths.get(current().id,0)
@@ -96,6 +145,9 @@ func _settle(data: Dictionary, solved: bool) -> void:
 	else:
 		# Only the best single qualifying, already sent answer earns 25% pro rata.
 		awards_tenths[task.id]=roundi(maximum*data.best_verified/400.0)
+	# A result can stay on screen while the next group arrives.
+	receipt={"task":task,"reward":reward_tenths(),"solved":solved,"requests":data.requests}
+	lab.settle(task.id,data,active in timed_out,history.size()+done.size()+departed.size()+timed_out.size())
 
 func pending() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
@@ -121,6 +173,7 @@ func begin(task: Dictionary) -> void:
 	active=index
 	if not notes.has(task.id):
 		notes[task.id] = _new_note()
+		lab.start(task,notes[task.id])
 		if is_reading(): Reading.setup(task,notes[task.id],{})
 
 func _new_note() -> Dictionary:
@@ -187,6 +240,9 @@ func submit() -> Dictionary:
 	if data.requests==0: data.first_score=result.score
 	if result.verified: data.best_verified=maxi(data.best_verified,result.score)
 	Patrons.respond(task,data,result)
+	if not is_reading() and result.score<=50: data.low=true
+	if is_reading() and not result.ended and not result.hallucinations.is_empty():
+		data.invented=true
 	sent_count+=1
 	total_response_ms+=data.budget_ms-data.remaining_ms
 	if is_reading() and data.sources.any(Texts.ending): data.spoiled=true
@@ -197,7 +253,8 @@ func submit() -> Dictionary:
 	else:
 		_start_turn(data)
 		if is_reading():
-			Reading.consult(data)
+			# A partial answer must also give the player a way to recover.
+			data.revised=true
 			data.slot=result.retry
 			if data.sources[data.slot]!="": data.page=data.sources[data.slot]
 	return result
@@ -219,8 +276,10 @@ func _lookup(task: Dictionary, data: Dictionary) -> Dictionary:
 	return {"place":place_ok,"loan":loan_ok,"score":score,"reply":reply,"verified":place_ok or loan_ok}
 
 func store(cfg: ConfigFile) -> void:
+	lab.store(cfg)
 	if rotating():
 		cfg.set_value("run","version",1)
+		cfg.set_value("run","history",history.duplicate(true))
 		cfg.set_value("run","shelves",collection.snapshot())
 		cfg.set_value("run","tasks",tasks.duplicate(true))
 		cfg.set_value("run","arrivals",arrivals.duplicate())
@@ -231,6 +290,7 @@ func store(cfg: ConfigFile) -> void:
 	cfg.set_value("tiamat","total_response_ms",total_response_ms)
 	cfg.set_value("tiamat","warning_count",warning_count)
 	cfg.set_value("tiamat","parameter_awards_tenths",awards_tenths.duplicate())
+	cfg.set_value("library","refill_ms",refill_ms)
 	cfg.set_value("library","active",active)
 	cfg.set_value("library","more",more)
 	cfg.set_value("library","reading_open",reading_open)
@@ -245,6 +305,14 @@ func _counter(cfg: ConfigFile, key: String) -> int:
 	return saved if saved is int and saved>=0 else 0
 
 func _restore_order(cfg: ConfigFile) -> bool:
+	var past = cfg.get_value("run","history",{})
+	if not past is Dictionary or past.size()%Rotation.SIZE!=0: return false
+	var credit := 0
+	for i in past.size():
+		var row = past.get("Q-%03d" % (i+1))
+		if not row is Array or row.size()!=2 or row[0] not in OUTCOMES: return false
+		if not row[1] is int or row[1]<0 or row[1]>32: return false
+		credit+=row[1]
 	var saved = cfg.get_value("run","tasks",[])
 	var groups = cfg.get_value("run","arrivals",[])
 	var rows = cfg.get_value("run","shelves",{})
@@ -254,7 +322,7 @@ func _restore_order(cfg: ConfigFile) -> bool:
 	var tiers := []
 	for i in saved.size():
 		var t = saved[i]
-		if not t is Dictionary or t.get("id")!="Q-%03d" % (i+1): return false
+		if not t is Dictionary or t.get("id")!="Q-%03d" % (past.size()+i+1): return false
 		if not t.get("patron") in Patrons.LIMITS or not t.get("targets") is Array: return false
 		for id in t.targets:
 			if not id in collection.records: return false
@@ -267,12 +335,20 @@ func _restore_order(cfg: ConfigFile) -> bool:
 		if not groups[i] is int or groups[i]<0: return false
 		total+=groups[i]
 		if total<=i or total>mini(Rotation.SIZE,i+Rotation.QUEUE_LIMIT): return false
-	if groups[0]!=1 or not Rotation.valid(tiers): return false
+	# Saved 0.8 schedules may contain only three question types.
+	if groups[0]!=1 or not Rotation.valid(tiers,3): return false
+	history=past.duplicate(true)
+	carried_tenths=credit
 	tasks=saved
 	arrivals=groups
 	return true
 
 func restore(cfg: ConfigFile) -> void:
+	lab=Research.new()
+	receipt={}
+	history={}
+	carried_tenths=0
+	refill_ms=REFILL_MS
 	tasks=TASKS
 	arrivals=[]
 	collection=Collection.new()
@@ -319,12 +395,19 @@ func restore(cfg: ConfigFile) -> void:
 			var amount = awards.get(tasks[i].id)
 			if amount is int and amount>=0 and amount<=_maximum_tenths(tasks[i]):
 				awards_tenths[tasks[i].id]=amount
+	var wait_ms = cfg.get_value("library","refill_ms",REFILL_MS)
+	if exhausted() and wait_ms is int: refill_ms=clampi(wait_ms,0,REFILL_MS)
+	var closed_ids := history.keys()
+	for i in tasks.size():
+		if is_closed(i): closed_ids.append(tasks[i].id)
+	lab.restore(cfg,earned_tenths(),closed_ids)
 	var last := issued()-1
 	active = clampi(int(cfg.get_value("library","active",0)),0,last)
 	for task in pending():
 		var data = saved.get(task.id) if saved is Dictionary else null
 		if not data is Dictionary: continue
 		var clean := _new_note()
+		lab.restore_note(data,clean,task,collection.records,not cfg.has_section("research"))
 		if data.get("budget_ms") is int and data.budget_ms>0:
 			clean.budget_ms=data.budget_ms
 		clean.remaining_ms=clampi(data.remaining_ms,0,clean.budget_ms) if data.get("remaining_ms") is int else clean.budget_ms

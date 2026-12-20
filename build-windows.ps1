@@ -6,6 +6,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $PSScriptRoot 'Godot'
 $logs = Join-Path $root '.qa/tiamat/native'
 $dest = Join-Path $PSScriptRoot 'Windows'
+$release = Join-Path $dest 'Tiamat.exe'
 $staging = Join-Path $logs 'Tiamat.exe'
 if (-not $Godot) {
     $Godot = Join-Path $root '.native-tools/Godot_v4.7.2-stable_win64_console.exe'
@@ -38,6 +39,13 @@ function Invoke-TiamatBuildStep {
 Invoke-TiamatBuildStep 'import' @('--import')
 Invoke-TiamatBuildStep 'self-test' @('--fixed-fps','60','--quit-after','250','--','--self-test')
 Invoke-TiamatBuildStep 'credits' @('--script',(Join-Path $PSScriptRoot 'credits.gd'),'--',(Join-Path $logs 'THIRD_PARTY_NOTICES.txt'))
-Invoke-TiamatBuildStep 'export' @('--export-release','Windows Desktop',$staging.Replace('\','/'))
-Copy-Item -LiteralPath $staging,(Join-Path $logs 'THIRD_PARTY_NOTICES.txt') -Destination $dest -Force
-Get-Item -LiteralPath (Join-Path $dest 'Tiamat.exe') | Select-Object FullName,Length
+try {
+    Invoke-TiamatBuildStep 'export' @('--export-release','Windows Desktop',$staging.Replace('\','/'))
+    Copy-Item -LiteralPath $staging -Destination $release -Force
+} finally {
+    if (Test-Path -LiteralPath $staging -PathType Leaf) {
+        Remove-Item -LiteralPath $staging -Force
+    }
+}
+Copy-Item -LiteralPath (Join-Path $logs 'THIRD_PARTY_NOTICES.txt') -Destination $dest -Force
+Get-Item -LiteralPath $release | Select-Object FullName,Length

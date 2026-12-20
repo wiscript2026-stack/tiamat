@@ -4,14 +4,67 @@ const Texts := preload("res://excerpts.gd")
 const Catalog := preload("res://catalog.gd")
 const ROLES := [["g14","b12"], ["b24","s31"]]
 
+# Words attested in each excerpt. Keep endings out of the picker until opened.
+const WORDS := {
+	"C-11.01:0":["부두","할아버지"], "C-11.01:1":["시간표","종이배"], "C-11.01:2":["밧줄","자리"],
+	"C-11.01:3":["우편선","어깨"], "C-11.02:0":["사진","가족"], "C-11.02:1":["손수건","산길"],
+	"C-11.02:2":["계곡","다리"], "C-11.02:3":["학교","남매"], "C-11.03:0":["개점","할머니"],
+	"C-11.03:1":["장부","금잔화"], "C-11.03:2":["밀가루","잉크"], "C-11.03:3":["반죽","할머니"],
+	"C-13.02:0":["동생","엽서"], "C-13.02:1":["감자","우표"], "C-13.02:2":["안개","돌계단"],
+	"C-13.02:3":["병실","엽서"], "A-12.01:0":["웃음","마을"], "A-12.01:1":["은방울","우체통"],
+	"A-12.01:2":["봉투","바람"], "A-12.01:3":["웃음소리","바람"], "Y-11.01:0":["극장","영화표"],
+	"Y-11.01:1":["의자","녹음"], "Y-11.01:2":["배터리","화면"], "Y-11.01:3":["의자","소리"],
+	"Y-11.02:0":["자전거","주인"], "Y-11.02:1":["수영장","번호표"], "Y-11.02:2":["노란 줄","보수 공사"],
+	"Y-11.02:3":["코치","운동장"], "L-11.01:0":["소년","파도"], "L-11.01:1":["조개껍데기","마이크"],
+	"L-11.01:2":["다이얼","안테나"], "L-11.01:3":["노래","탁자"], "H-21.01:0":["광장","시계"],
+	"H-21.01:1":["톱니","비누"], "H-21.01:2":["시곗바늘","꼭대기"], "H-21.01:3":["광장","아이들"],
+	"H-22.02:0":["개울","약속"], "H-22.02:1":["흰 돌","양동이"], "H-22.02:2":["가뭄","하루치"],
+	"H-22.02:3":["마을","정원"], "R-21.03:0":["벽화","고향"], "R-21.03:1":["접시","왕관"],
+	"R-21.03:2":["물감","회색"], "R-21.03:3":["벽화","바다"], "R-22.01:0":["광장","수리비"],
+	"R-22.01:1":["기타 가방","우산"], "R-22.01:2":["빗줄기","악보"], "R-22.01:3":["아케이드","노래"],
+	"C-11.04:0":["지도","영화관"], "C-11.04:1":["좌석","황동"], "C-11.04:2":["거리","주소"],
+	"C-11.04:3":["매표소","안내판"], "A-12.04:0":["밤길","골목"], "A-12.04:1":["저울","깃털"],
+	"A-12.04:2":["동전","가게"], "A-12.04:3":["손전등","골목"], "Y-11.04:0":["온실","전시회"],
+	"Y-11.04:1":["유리","윤곽"], "Y-11.04:2":["한파","한밤"], "Y-11.04:3":["유리창","나뭇잎"],
+	"L-11.04:0":["독서회","친구"], "L-11.04:1":["책갈피","찻잔"], "L-11.04:2":["자물쇠","전화"],
+	"L-11.04:3":["목소리","스피커"], "C-12.01:4":["발자국","산책로"], "C-13.01:4":["자전거","부표"],
+	"N-11.01:4":["토마토","옥수수"], "N-11.02:4":["반죽","부피"], "N-13.01:4":["뿌리","투명 컵"],
+	"N-13.02:4":["빗물","홈통"], "P-11.01:4":["강둑","풀밭"], "P-12.01:4":["도면","햇살"],
+	"A-11.01:4":["종이등","토끼"], "A-13.01:4":["발자국","발가락"], "A-13.02:4":["콩나물","색연필"],
+	"Y-12.01:4":["종이 다리","동전"], "Y-12.02:4":["점토","인형"], "Y-13.01:4":["장소","질문"],
+	"L-12.01:4":["아침","소리"], "L-13.02:4":["무대","파도"], "S-20.01:4":["껍데기","고랑"],
+	"S-20.02:4":["쌍안경","부리"], "S-21.01:4":["시각","장소"], "S-22.01:4":["뭉게구름","봉우리"],
+	"H-23.01:4":["재료비","대금"], "R-21.01:4":["물감","바다"], "R-22.02:4":["사람","숨"],
+	"R-23.01:4":["휴대폰","타이머"], "C-12.04:4":["정류장","산책로"], "N-11.04:4":["과일","무게"],
+	"N-13.04:4":["고사리","그늘"], "A-13.04:4":["구름","빈칸"], "Y-12.04:4":["바퀴","방향"],
+	"S-20.04:4":["앞다리","뒷다리"], "R-21.04:4":["종이","물감"], "R-23.04:4":["카메라","창틀"],
+	"b8":["별","유리병"], "l14":["기차표","편지"], "a6":["유리병","창턱"], "a18":["봉투","씨앗"],
+	"y8":["녹음기","목소리"], "y17":["구명조끼","사탕"], "y42":["녹음기","1분"], "y89":["노래","이웃"],
+	"g14":["고래","꼬리"], "b12":["종이","그림"], "b24":["국자","하늘"], "s31":["방향","별자리판"], "r23":["삼각대","카메라"]
+}
+
+static func rewrite(d: Dictionary, word: String) -> bool:
+	if "decode" not in d.skills or d.revised or not d.rewrite.is_empty(): return false
+	if word not in WORDS.get(d.page,[]) or (Texts.ending(d.page) and not d.unfolded): return false
+	d.rewrite={"page":d.page,"slot":d.slot,"word":word}
+	return true
+
+static func _rewritten(d: Dictionary, page: String, slot: int) -> bool:
+	var rec: Dictionary=d.get("rewrite",{})
+	return rec.get("page")==page and rec.get("slot")==slot
+
 # The pilot model misses one of the two requested details. The affected
 # slot belongs to the request, not the excerpt, so browsing cannot reroll it.
 static func choices(d: Dictionary, page: String, slot: int) -> Array[int]:
 	var pool: Array[int] = [1,2,3]
 	if d.revised: pool.append(0)
-	elif slot!=d.seed_value%2: pool[2]=0
+	elif _rewritten(d,page,slot): pool.assign([0,2,3])
+	elif slot!=d.seed_value%2 or d.get("fill",false): pool[2]=0
+	# Distinct IDs keep the old draft verbatim until the player replaces it.
+	if _rewritten(d,page,slot):
+		for i in pool.size(): pool[i]+=4
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([d.seed_value,page,slot,d.revised])
+	rng.seed = hash([d.seed_value,page,slot,d.revised,d.rewrite.word]) if _rewritten(d,page,slot) else hash([d.seed_value,page,slot,d.revised])
 	for i in range(pool.size()-1,0,-1):
 		var j := rng.randi_range(0,i)
 		var temp := pool[i]
@@ -30,6 +83,11 @@ static func setup(task: Dictionary, d: Dictionary, raw: Dictionary) -> void:
 	d.sources = ["",""]
 	d.picks = [-1,-1]
 	d.checked = []
+	d.rewrite={}
+	var rec = raw.get("rewrite")
+	if "decode" in d.get("skills",[]) and rec is Dictionary and rec.get("page") in task.pages:
+		if rec.get("slot") in [0,1] and rec.get("word") in WORDS.get(rec.page,[]) and (d.unfolded or not Texts.ending(rec.page)):
+			d.rewrite=rec.duplicate()
 	if raw.get("checked") is Array:
 		for code in raw.checked:
 			if code is String and code not in d.checked and not Texts.pages_for(task,code).is_empty():
@@ -39,7 +97,7 @@ static func setup(task: Dictionary, d: Dictionary, raw: Dictionary) -> void:
 			var src = raw.sources[i]
 			var pick = raw.picks[i]
 			if src not in task.pages or (Texts.ending(src) and not d.unfolded): continue
-			if pick is int and pick in choices(d,src,i):
+			if pick is int and (pick in choices(d,src,i) or (_rewritten(d,src,i) and pick in range(4))):
 				d.sources[i]=src
 				d.picks[i]=pick
 
@@ -52,8 +110,17 @@ static func pick(d: Dictionary, id: int) -> void:
 	d.picks[d.slot]=id
 	if d.picks[1-d.slot]<0: d.slot=1-d.slot
 
+static func option_text(task: Dictionary, d: Dictionary, page: String, id: int) -> String:
+	if id<0: return ""
+	var text := Texts.sentence(task,page,id%4)
+	if id<4: return text
+	var word: String=d.rewrite.word
+	if page=="Y-11.01:1" and word=="의자":
+		return ["윤서는 관객들이 의자를 접는 소리를 녹음해요.","윤서는 의자에 얽힌 추억을 남겨요.","윤서는 의자를 옮기는 모습을 촬영해요.","지우가 빈 의자에 앉아 대사를 녹음해요."][id%4]
+	return text if text.contains(word) else "‘%s’ 대목에서 %s" % [word,text]
+
 static func sentence(task: Dictionary, d: Dictionary, i: int) -> String:
-	return Texts.sentence(task,d.sources[i],d.picks[i])
+	return option_text(task,d,d.sources[i],d.picks[i])
 
 static func draft(task: Dictionary, d: Dictionary, i: int) -> String:
 	var s := sentence(task,d,i)
@@ -80,12 +147,37 @@ static func consult(d: Dictionary) -> bool:
 	d.revised=true
 	return true
 
+# Local authored evidence labels do not reveal the answer to the question.
+static func support(id: int) -> String:
+	if id<0: return "미선택"
+	return ["원문이 뒷받침함","근거 불충분","원문과 충돌","근거 없음"][id%4]
+
+static func _verify(task: Dictionary, d: Dictionary) -> String:
+	if d.sources[0]==d.sources[1]: return "같은 대목을 두 번 인용했습니다."
+	if task.kind==3 and d.sources.any(Texts.ending): return "결말을 제외해 달라는 요청과 충돌합니다."
+	for i in 2:
+		var src: String=d.sources[i]
+		var code := Texts.shelf(src)
+		var origin := "%d번  ·  %d쪽" % [i+1,Texts.PAGES[src][1]]
+		if d.picks[i]%4!=0: return origin+"  /  "+support(d.picks[i])
+		if task.kind==2 and src!=task.get("answer",["a6","a18"])[i]:
+			return origin+"에서 ‘"+task.slots[i]+"’ 단서를 확인하기 어렵습니다."
+		if task.kind==3 and src not in task.get("answer",["y8","y42"]):
+			return origin+"은 요청한 핵심 사건과 거리가 있습니다."
+		if task.kind==4:
+			if src not in task.get("roles",ROLES)[i]: return origin+"은 ‘"+task.slots[i]+"’ 용도와 맞지 않습니다."
+			if code not in d.checked: return origin+"의 도서 대출 기록을 확인하세요."
+			if _loan(task,code)!="대출 가능": return origin+"의 도서는 "+_loan(task,code)+" 상태라 오늘 빌릴 수 없습니다."
+	return "확인한 출처에서 요청 조건과 충돌하는 부분을 찾지 못했습니다."
+
 static func issue(task: Dictionary, d: Dictionary) -> String:
 	if count(d)<2: return "한 문장이 비어 있습니다. 작성한 부분만 보낼 수 있어요."
 	if task.kind==2 and Texts.shelf(d.sources[0])!=Texts.shelf(d.sources[1]):
 		return "두 장면의 출처가 서로 다른 책입니다."
+	if task.kind==4 and Texts.shelf(d.sources[0])==Texts.shelf(d.sources[1]):
+		return "같은 책을 두 번 골랐습니다."
+	if "verify" in d.get("skills",[]): return "사실 검증    "+_verify(task,d)
 	if task.kind==4:
-		if Texts.shelf(d.sources[0])==Texts.shelf(d.sources[1]): return "같은 책을 두 번 골랐습니다."
 		for src in d.sources:
 			if Texts.shelf(src) not in d.checked: return "아직 대출 기록을 확인하지 않은 책이 있습니다."
 	return "후보에 원문과 다른 내용이 섞일 수 있습니다. 발송 전에 확인하세요."
@@ -95,7 +187,9 @@ static func _loan(task: Dictionary, code: String) -> String:
 
 static func evaluate(task: Dictionary, d: Dictionary) -> Dictionary:
 	var src: Array = d.sources
-	var ids: Array = d.picks
+	var ids: Array = d.picks.duplicate()
+	for i in 2:
+		if ids[i]>=4: ids[i]-=4
 	var ending := src.any(Texts.ending)
 	var points := [0,0]
 	var extra := 0

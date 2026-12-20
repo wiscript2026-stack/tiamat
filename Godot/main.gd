@@ -14,6 +14,7 @@ const SAVE := "user://tiamat.cfg"
 const CHECKPOINT_MS := 5_000
 var ticks: Callable = Time.get_ticks_msec
 var last_tick_ms := 0
+var arrival_tick_ms := -1
 var checkpoint_ms := 0
 var warning: ResponseWarning
 var audio := preload("res://sound.gd").new()
@@ -55,6 +56,7 @@ func restore(path: String) -> void:
 	if where in ["core","library","reading"] and not Dialogue.complete(route): return
 	jobs = Assignments.new()
 	jobs.restore(cfg)
+	arrival_tick_ms=-1
 	if where in ["core","library","reading"]:
 		if not jobs.notes.has(jobs.current().id) or (where=="reading" and not jobs.is_reading()): where="core"
 	progress = where
@@ -71,17 +73,37 @@ func save(path := SAVE) -> void:
 	save_error = cfg.save(path) != OK
 
 func _notification(what: int) -> void:
-	if what==NOTIFICATION_WM_CLOSE_REQUEST and room in ["library","reading"]:
+	if what==NOTIFICATION_WM_CLOSE_REQUEST and (room in ["library","reading"] or jobs.exhausted()):
 		_sync_response()
 		save()
 
 func _process(_delta: float) -> void:
 	_sync_response()
+	_sync_arrivals()
+
+func _sync_arrivals() -> void:
+	if not jobs.exhausted():
+		arrival_tick_ms=-1
+		return
+	if room not in ["core","event","library","reading","timeout"]: return
+	var now: int=ticks.call()
+	var ms := now-arrival_tick_ms if arrival_tick_ms>=0 else 0
+	arrival_tick_ms=now
+	if jobs.advance_arrivals(ms):
+		arrival_tick_ms=-1
+		save()
+		if room=="core":
+			page.missions.refresh_queue()
+			audio.play("receive")
+		elif room=="library":
+			page.reply.queue_redraw()
+		elif room in ["reading","timeout"]:
+			page.queue_redraw()
 
 # Use a monotonic clock. Check input too so a send arriving after the deadline
 # cannot beat the next frame. Entering the console suspends the active note.
 func _sync_response() -> bool:
-	if room not in ["library","reading"] or jobs.is_closed(jobs.active): return false
+	if room not in ["library","reading"] or progress!=room or jobs.is_closed(jobs.active): return false
 	var now: int = ticks.call()
 	var ms := now-last_tick_ms
 	last_tick_ms=now
@@ -99,7 +121,9 @@ func _sync_response() -> bool:
 func send_reply() -> Dictionary:
 	var result := jobs.submit()
 	warning.hide()
-	if result.ended: progress="core"
+	if result.ended:
+		progress="core"
+		_sync_arrivals()
 	return result
 
 func set_fullscreen(enabled: bool) -> void:
@@ -134,7 +158,7 @@ func go(next: String) -> void:
 	match room:
 		"title": page = Title.new()
 		"boot": page = Terminal.new()
-		"talk","archive": page = Console.new()
+		"talk","archive","event": page = Console.new()
 		"core": page = Core.new()
 		"library": page = Library.new()
 		"reading": page = Reader.new()
@@ -146,7 +170,8 @@ func go(next: String) -> void:
 	audio.update(settings,room)
 	add_child(page)
 	page.start(self)
-	if room in ["talk","core","library","reading"]: audio.play("open")
+	_sync_arrivals()
+	if room in ["talk","event","core","library","reading"]: audio.play("open")
 	if settings.motion and not testing:
 		page.modulate.a = 0
 		page.create_tween().tween_property(page,"modulate:a",1.0,.68 if room in ["talk","core"] else .26)
@@ -171,10 +196,13 @@ func _input(e: InputEvent) -> void:
 				adjust("muted")
 				return
 			KEY_ESCAPE:
+				if room=="event":
+					go("core")
+					return
 				if room in ["library","reading","timeout"]:
 					page.back()
 					return
-				if room=="core" and page.missions.back(): return
+				if room=="core" and page.back(): return
 				if room != "title":
 					go("title")
 					return

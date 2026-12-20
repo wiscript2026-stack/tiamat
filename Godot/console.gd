@@ -11,6 +11,8 @@ var feed := preload("res://feed.gd").new()
 var sky: ShaderMaterial
 var entries: Array
 var options: Array
+const ExternalEvents := preload("res://external_events.gd")
+var event_ids := []
 var archive := false
 var waiting := false
 var current := 0
@@ -27,6 +29,13 @@ func start(controller) -> void:
 	sky=background(true)
 	add_child(feed)
 	feed.setup(controller,archive)
+	if game.room=="event":
+		event_ids=game.jobs.lab.events.pending.duplicate()
+		entries=ExternalEvents.messages(event_ids,game.jobs.lab)
+		options=["업데이트 내용을 확인했습니다.","어디에서 사용할 수 있나요?"]
+		feed.arrange(entries)
+		_begin(0)
+		return
 	if archive and game.progress not in ["talk","core"]:
 		entries = [
 			[false,"2020년 9월 14일, 미국 캘리포니아."],
@@ -95,15 +104,22 @@ func _advance() -> void:
 		return
 	if archive: game.go("title")
 	elif options.is_empty():
+		if not event_ids.is_empty(): game.jobs.lab.events.acknowledge(event_ids)
 		game.audio.play("send")
 		game.go("core")
 	else: _reply(selected)
 
 func _reply(id: int) -> void:
 	var previous := entries.size()
-	game.answers += str(id+1)
-	game.save()
-	_load_route()
+	if event_ids.is_empty():
+		game.answers += str(id+1)
+		game.save()
+		_load_route()
+	else:
+		entries.append([true,options[id]])
+		options=[]
+		entries.append_array(ExternalEvents.reply(event_ids,game.jobs.lab,id==1))
+		feed.arrange(entries)
 	selected = 0
 	_begin(previous)
 
@@ -155,7 +171,7 @@ func _draw() -> void:
 	mark(Vector2(255,56),.65,CYAN)
 	label("TIAMAT",283,55,18,WHITE,bold)
 	label("/",366,56,BODY,SKY,mono)
-	label("연구 기록" if archive else "대화 콘솔",391,56,BODY,WHITE,bold)
+	label("연구 기록" if archive else "대화 콘솔   /   외부 이벤트" if not event_ids.is_empty() else "대화 콘솔",391,56,BODY,WHITE,bold)
 	if not archive:
 		var p := Vector2(1138,56)
 		for i in 16:
@@ -183,12 +199,13 @@ func _draw() -> void:
 		label("타이틀로 돌아가기",RETURN.position.x,840,BODY,WHITE,bold,HORIZONTAL_ALIGNMENT_CENTER,RETURN.size.x)
 		return
 	draw_line(Vector2(240,690),Vector2(1360,690),Color("6797ea72"),1)
-	keycap("Esc","타이틀",240,862,SKY)
+	keycap("Esc","타이틀" if event_ids.is_empty() else "나중에 확인",240,862,SKY)
 	if not waiting:
 		var writing: String = "TM-0000  응답 전송 중" if entries[current][0] else "tm_god  메시지 수신 중"
 		label(writing+".".repeat(1+int(elapsed*3)%3),240,766,BODY,SKY)
 		keycap("Enter","바로 표시",1234,862,SKY)
 	elif options.is_empty():
+		if not event_ids.is_empty(): label("대화 종료  ·  메인 콘솔",1102,766,BODY,CYAN,bold)
 		_draw_next()
 	else:
 		label("응답 선택",240,706,SMALL,SKY,bold)

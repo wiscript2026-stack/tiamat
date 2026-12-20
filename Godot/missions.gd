@@ -37,11 +37,16 @@ var briefing := preload("res://briefing.gd").new()
 
 func start(controller) -> void:
 	super.start(controller)
-	pending = game.jobs.pending()
-	task_index = maxi(0,pending.find(game.jobs.current()))
+	refresh_queue()
 	add_child(briefing)
 	briefing.start(controller)
 	briefing.dismissed.connect(back)
+
+func refresh_queue() -> void:
+	pending=game.jobs.pending()
+	task_index=maxi(0,pending.find(game.jobs.current()))
+	hot=NONE
+	queue_redraw()
 
 func show_queue() -> void:
 	_set_panel(Stage.QUEUE)
@@ -245,7 +250,7 @@ func _queue() -> void:
 	if pending.is_empty():
 		var available: bool = game.jobs.can_accept()
 		var next_set: bool = game.jobs.more
-		var message := "답변을 기다리는 문의가 없습니다."
+		var message := "다음 이용자의 문의를 기다리고 있습니다."
 		if available:
 			message = "책 내용을 묻는 새 문의가 도착했습니다." if next_set else "새로운 문의가 도착했습니다."
 		draw_texture_rect(LIBRARY,Rect2(156,109 if available else 143,164,88),false)
@@ -273,6 +278,10 @@ func _queue() -> void:
 		label(lines[i],46,206+25*i if lines.size()==3 else 218+28*i,16 if lines.size()==3 else 17,WHITE)
 	label("도서 열람  ·  시범 운영" if task.has("kind") else "확인할 자료",28,321,SMALL,MINT,bold)
 	var hints: PackedStringArray = task.get("hint","층별 소장 목록에서 책의 위치와\n대출 현황을 확인하세요.").split("\n")
+	if not task.has("kind"):
+		hints=PackedStringArray(["분류 단서  ·  "+game.jobs.collection.book(task.target).topic,"서가 위치와 대출 기록을 확인하세요."])
+	elif task.has("signature"):
+		hints=PackedStringArray(["두 권의 용도와 대출 기록을 확인하세요." if task.kind==4 else "질문에 나온 두 대목을 확인하세요.","확인한 내용만 먼저 보낼 수 있어요."])
 	for j in hints.size(): label(hints[j],28,350+26*j,BODY)
 	var p := Vector2(411,340)
 	var focused := hot==START or (keyboard and choice==Stage.QUEUE)

@@ -8,11 +8,17 @@ const STAGE := CENTER+Vector2(0,299.0*MODEL_SCALE)
 const CUBE_SIZE := 798.0*MODEL_SCALE
 const BUDGET_BOX := Rect2(1266,47,244,46)
 const BUDGET_VALUE := Rect2(1415,52,78,36)
+const MODEL_NAME := Rect2(64,39,172,58)
+const REQUEST := Rect2(71,106,424,76)
+const AMBER := Color("ffd395")
+var request_shown := false
+var contact_hot := ""
 var field := SubViewport.new()
 var model := Node3D.new()
 var sky: ShaderMaterial
 var stars := ShaderMaterial.new()
 var missions := preload("res://missions.gd").new()
+var research := preload("res://research_panel.gd").new()
 
 func start(controller) -> void:
 	super.start(controller)
@@ -45,6 +51,8 @@ func start(controller) -> void:
 	_animate()
 	add_child(missions)
 	missions.start(controller)
+	add_child(research)
+	research.start(controller)
 
 func _mesh(mesh: Mesh, mat: Material) -> void:
 	var obj := MeshInstance3D.new()
@@ -114,9 +122,46 @@ func _network() -> void:
 	_mesh(specks.commit(),stars)
 
 func handle(e: InputEvent) -> void:
+	if missions.panel!=missions.Stage.INTRO:
+		if not research.opened and _contact_input(e): return
+		if research.input_event(e): return
 	missions.handle(e)
 
+func _contact_input(e: InputEvent) -> bool:
+	if game.jobs.lab.events.pending.is_empty(): return false
+	if e is InputEventKey and e.pressed:
+		if e.keycode==KEY_E or (request_shown and e.keycode in [KEY_ENTER,KEY_KP_ENTER]):
+			if request_shown: game.go("event")
+			else:
+				request_shown=true
+				game.audio.play("receive")
+			return true
+		request_shown=false
+	if not (e is InputEventMouseMotion or e is InputEventMouseButton): return false
+	contact_hot="name" if MODEL_NAME.has_point(e.position) else "toast" if request_shown and REQUEST.has_point(e.position) else ""
+	if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
+		match contact_hot:
+			"toast":
+				game.go("event")
+				return true
+			"name":
+				request_shown=not request_shown
+				game.audio.play("receive" if request_shown else "move")
+			_: request_shown=false
+	if contact_hot=="": return false
+	hover(true)
+	return true
+
+func back() -> bool:
+	if request_shown:
+		request_shown=false
+		contact_hot=""
+		hover(false)
+		return true
+	return research.back() or missions.back()
+
 func _process(delta: float) -> void:
+	research.visible=missions.panel!=missions.Stage.INTRO
 	if game.settings.motion: elapsed += delta
 	_animate()
 	queue_redraw()
@@ -129,7 +174,8 @@ func _animate() -> void:
 
 func _draw() -> void:
 	mark(Vector2(86,70),.66,MINT)
-	label("TM-0000",118,70,22,WHITE,mono)
+	label("TM-0000",118,70,22,AMBER if contact_hot=="name" else WHITE,mono)
+	if not game.jobs.lab.events.pending.is_empty(): _draw_contact()
 	strip(BUDGET_BOX,Color("0a213ed9"),12,Color("76cfda66"))
 	budget_icon(Vector2(1292,70),MINT)
 	label("파라미터 예산",1313,70,BODY,PALE)
@@ -139,6 +185,18 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	var area := Vector2.ONE*CUBE_SIZE
 	draw_texture_rect(field.get_texture(),Rect2(CENTER-area*.5,area),false)
+
+func _draw_contact() -> void:
+	var p := Vector2(215,53)
+	draw_circle(p,15+sin(elapsed*3)*1.5,Color(AMBER,.15),true,-1,true)
+	draw_circle(p,11,AMBER,true,-1,true)
+	label("!",p.x-11,p.y-1,17,Color("182847"),bold,HORIZONTAL_ALIGNMENT_CENTER,22)
+	if not request_shown: return
+	strip(REQUEST,Color("0c233ff7"),12,AMBER if contact_hot=="toast" else Color("647084"))
+	strip(Rect2(72,125,3,38),AMBER,1)
+	label("TIAMAT   /   tm_god",94,128,15,AMBER,mono)
+	label("엔지니어로부터 대화 요청이 들어왔습니다",94,155,17,WHITE,bold)
+	arrow(Vector2(468,144),AMBER)
 
 func _platform() -> void:
 	var p := Vector2.ZERO

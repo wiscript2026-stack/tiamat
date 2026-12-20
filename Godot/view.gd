@@ -90,6 +90,15 @@ func reply_heading(result: Dictionary, x: int, y: int, width: int) -> void:
 	label(heading,x,y,20,tint,bold)
 	label("정확도  %d%%" % result.score,x+width-214,y,18,tint,bold,HORIZONTAL_ALIGNMENT_RIGHT,214)
 
+func padlock(p: Vector2, tint: Color, scale_factor := 1.0) -> void:
+	draw_set_transform(p,0,Vector2.ONE*scale_factor)
+	draw_arc(Vector2(0,-3),6.5,PI,TAU,24,tint,2.5,true)
+	for x in [-6.5,6.5]: draw_line(Vector2(x,-3),Vector2(x,0),tint,2.5,true)
+	strip(Rect2(-10,-2,20,14),tint,3)
+	draw_circle(Vector2(0,3.7),2,Color("09243a"),true,-1,true)
+	draw_line(Vector2(0,4),Vector2(0,8),Color("09243a"),2,true)
+	draw_set_transform(Vector2.ZERO)
+
 func budget_icon(center: Vector2, tint: Color) -> void:
 	var top := center+Vector2(0,-11)
 	var left := center+Vector2(-10,-5.5)
@@ -103,10 +112,10 @@ func budget_icon(center: Vector2, tint: Color) -> void:
 
 func budget_receipt(box: Rect2) -> void:
 	var jobs = game.jobs
-	var reward: int = jobs.reward_tenths()
+	var reward: int = jobs.receipt.reward
 	var reason := "근거 일부 인정" if reward>0 else "인정된 근거 없음"
-	if jobs.active in jobs.done:
-		reason = "첫 답변으로 해결" if jobs.note().requests==0 else "답변을 보완해 해결"
+	if jobs.receipt.solved:
+		reason = "첫 답변으로 해결" if jobs.receipt.requests==0 else "답변을 보완해 해결"
 	var tint := MINT if reward>0 else DIM
 	var x := box.position.x
 	var y := box.get_center().y

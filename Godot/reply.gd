@@ -74,7 +74,7 @@ func _draw() -> void:
 	strip(SHEET.grow(7),Color("0f254c50"),25)
 	strip(SHEET,Color("0a1e39"),18,Color("5988ae"))
 	var checking := result.is_empty()
-	var task: Dictionary = game.jobs.current()
+	var task: Dictionary = game.jobs.receipt.task if result.get("ended",false) else game.jobs.current()
 	label(task.id,970,233,18,SKY,mono,HORIZONTAL_ALIGNMENT_RIGHT,106)
 	label("답변 검토" if checking else "이용자 반응",524,233,23,WHITE,bold)
 	draw_line(Vector2(524,270),Vector2(1076,270),RULE)
@@ -92,7 +92,23 @@ func _draw() -> void:
 	for j in message.size(): label(message[j],548,457+29*j,17,WHITE)
 	if checking:
 		var note: Dictionary = game.jobs.note()
-		if note.place=="" or note.loan=="":
+		if "nli" in note.skills:
+			strip(Rect2(486,729,628,105),Color("0d263f"),13,RULE)
+			label("자연어 추론   /   채택한 출처",514,753,15,MINT,bold)
+			for field in ["place","loan"]:
+				var code: String=note[field]
+				var line := "미확인"
+				if code!="":
+					var source: String=game.jobs.collection.book(code).title
+					var detail: String=game.jobs.Catalog.location(code) if field=="place" else game.jobs.collection.circulation(code)
+					line=source+"    /    "+detail
+				var y := 779 if field=="place" else 806
+				label("소장 목록" if field=="place" else "대출 기록",514,y,15,SKY,bold)
+				label(line,609,y,15,WHITE)
+		if "verify" in note.skills and ((note.place!="" and note.place!=task.target) or (note.loan!="" and note.loan!=task.target)):
+			var origin := "소장 목록" if note.place!="" and note.place!=task.target else "대출 기록"
+			label("사실 검증    "+origin+"의 도서가 요청받은 책과 다릅니다.",524,583,BODY,GOLD)
+		elif note.place=="" or note.loan=="":
 			label("서가 위치를 아직 채택하지 않았습니다." if note.place=="" else "대출 현황을 아직 채택하지 않았습니다.",524,583,BODY,GOLD)
 		elif note.place!=note.loan:
 			label("서로 다른 책에서 위치와 대출 정보를 가져왔습니다.",524,583,BODY,GOLD)

@@ -83,7 +83,7 @@ func _draw() -> void:
 				label("TM-0000",r.end.x-100,y,BODY,BLUE,mono,HORIZONTAL_ALIGNMENT_RIGHT,100)
 			else:
 				label("tm_god",TAIL,y,BODY,WHITE,mono)
-				label("엔지니어",78,y,13,BLUE)
+				label("TIAMAT 관리자" if game.room=="event" else "엔지니어",78,y,13,BLUE)
 		strip(r,c,9,Color("d3f7ff") if b.player else Color("4c7edc"))
 		if b.named:
 			var d := 1 if b.player else -1

@@ -1,0 +1,210 @@
+extends RefCounted
+
+const Jobs := preload("res://assignments.gd")
+const Lab := preload("res://research.gd")
+const Rules := preload("res://reading_rules.gd")
+const Texts := preload("res://excerpts.gd")
+
+static func _resume(jobs: Jobs) -> Jobs:
+	var cfg := ConfigFile.new()
+	jobs.store(cfg)
+	var loaded := Jobs.new()
+	loaded.restore(cfg)
+	return loaded
+
+static func _solve_lookup(jobs: Jobs, i: int) -> void:
+	jobs.begin(jobs.tasks[i])
+	jobs.note().place=jobs.current().target
+	jobs.note().loan=jobs.current().target
+	jobs.submit()
+
+static func _readers() -> Jobs:
+	var jobs := Jobs.new()
+	_solve_lookup(jobs,0)
+	jobs.accept()
+	_solve_lookup(jobs,1)
+	_solve_lookup(jobs,2)
+	jobs.accept()
+	return jobs
+
+static func _both(d: Dictionary, id: int) -> void:
+	for i in 2:
+		d.slot=i
+		Rules.pick(d,id)
+
+static func verify(check: Callable) -> void:
+	var jobs := Jobs.new()
+	check.call(not jobs.train("index") and not jobs.train("top") and not jobs.train("slots"),"no initial upgrades")
+	_solve_lookup(jobs,0)
+	check.call(jobs.balance_tenths()==20 and jobs.lab.events.pending.is_empty(),"no first-question grant")
+	jobs.accept()
+	jobs.begin(jobs.tasks[1])
+	check.call(jobs.train("index") and not jobs.train("index") and jobs.balance_tenths()==0,"one exact debit")
+	check.call(not jobs.train("expand") and not jobs.train("beam"),"no credit or early company research")
+	jobs.begin(jobs.tasks[2])
+	check.call("index" in jobs.note().skills and jobs.notes["Q-002"].skills.is_empty(),"new abilities stay out of active drafts")
+	jobs=_resume(jobs)
+	check.call(jobs.balance_tenths()==0 and jobs.lab.owned==["index"] and jobs.notes["Q-002"].skills.is_empty(),"ledger and skills survive save")
+	_solve_lookup(jobs,1)
+	var balance := jobs.balance_tenths()
+	check.call(jobs.lab.offered and jobs.lab.profile=="" and jobs.lab.unlocked.is_empty(),"second question proposes but never installs")
+	check.call(jobs.train("beam") and not jobs.train("top") and jobs.balance_tenths()==balance and jobs.lab.chance()==15,"one exclusive free profile")
+	check.call(not jobs.train("verify") and jobs.train("rag") and jobs.lab.chance()==45,"independent branches and prerequisites")
+	_solve_lookup(jobs,2)
+	jobs.accept()
+	check.call(jobs.lab.guaranteed and jobs.lab.unlocked.is_empty(),"lookup preserves RAG and smooth run earns no patch")
+	jobs=_resume(jobs)
+	jobs.begin(jobs.tasks[3])
+	var d := jobs.note()
+	check.call(d.fill and not jobs.lab.guaranteed and jobs.lab.profile=="beam" and "beam" in d.skills,"first reader filled exactly once")
+	for i in 2:
+		var pool := Rules.choices(d,d.page,i)
+		check.call(pool.size()==3 and 0 in pool and Rules.choices(_resume(jobs).note(),d.page,i)==pool,"same initial options on reload")
+	var lab := Lab.new()
+	check.call(not lab.purchase("decode",100) and lab.chance()==0 and lab.purchase("rag",20) and lab.chance()==30,"RAG first tier")
+	check.call(lab.purchase("decode",40) and lab.chance()==60,"decoding rate")
+	lab.offered=true
+	check.call(lab.purchase("beam",0) and lab.chance()==75,"beam bonus after decoding")
+	_updates(check)
+	_generation(check)
+	_live_campaign(check)
+
+# Earn the actual cost through the random generator, save a rewritten draft
+# and submit it with the same grading rules as a hand-picked original.
+static func _live_campaign(check: Callable) -> void:
+	var jobs := Jobs.new()
+	jobs.new_run(Jobs.new(),93741)
+	var expanded := jobs.collection.search("입장권",true)
+	check.call("Y-11.01" in expanded and not "Y-11.01" in jobs.collection.search("입장권"),"expanded catalog includes cinema synonyms")
+	var used := false
+	for i in 6:
+		if jobs.balance_tenths()>=60 and not used and jobs.tasks[i].has("kind"):
+			check.call(jobs.train("rag") and jobs.train("decode") and jobs.train("top"),"funded upgrades before a fresh inquiry")
+			jobs.begin(jobs.tasks[i])
+			var task := jobs.current()
+			var d := jobs.note()
+			var answer := preload("res://rotation_checks.gd").answer(task)
+			for j in 2:
+				d.slot=j
+				d.page=answer[j]
+				Lab.visit(d,d.page)
+				if j==0: Rules.rewrite(d,Rules.WORDS[d.page][0])
+				Rules.pick(d,4 if j==0 else 0)
+				if task.kind==4: d.checked.append(Texts.shelf(d.page))
+			var saved := _resume(jobs)
+			check.call(d==saved.note() and saved.lab.owned==["rag","decode"] and saved.balance_tenths()==jobs.balance_tenths(),"rotating draft, constrained wording and exact balance restored")
+			jobs=saved
+			check.call(jobs.submit().score==100,"ordinary scoring on new campaign after reload")
+			used=true
+		else:
+			jobs.begin(jobs.tasks[i])
+			check.call(preload("res://rotation_checks.gd")._solve(jobs),"reference solution on generated run")
+	check.call(used and jobs.done.size()==6 and jobs.train("index"),"funded research also works between batches")
+
+	_continuation(check,jobs)
+
+static func _continuation(check: Callable, jobs: Jobs) -> void:
+	var original := jobs.collection.snapshot()
+	for cycle in range(1,5):
+		var before := jobs.tasks.map(func(t): return t.signature)
+		var budget := jobs.balance_tenths()
+		var totals := jobs.patron_totals()
+		check.call(not jobs.advance_arrivals(4999) and jobs.pending().is_empty(),"wait between batches")
+		jobs=_resume(jobs)
+		check.call(jobs.advance_arrivals(1) and not jobs.advance_arrivals(12000),"spawn once and only once")
+		jobs=_resume(jobs)
+		check.call(jobs.patron_totals()==totals and jobs.balance_tenths()==budget and jobs.lab.profile=="top" and "index" in jobs.lab.owned,"carry outcomes, budget and abilities across batches")
+		check.call(jobs.collection.snapshot()==original and jobs.tasks.all(func(t):return t.signature not in before),"new questions on the same collection")
+		check.call(jobs.pending().size()==1 and jobs.current().id=="Q-%03d" % (cycle*6+1),"unique IDs, one opening inquiry")
+		for i in 6:
+			jobs.begin(jobs.pending().back())
+			if i%2==0: jobs.advance_response(120000)
+			else: check.call(preload("res://rotation_checks.gd")._solve(jobs),"continuation is playable")
+	check.call(jobs.patron_totals()=={"resolved":18,"departed":0,"timed_out":12},"lifetime counters")
+	check.call(jobs.lab.events.pending.count("slots")==1 and jobs.lab.delays.size()==12,"linked event issued once across batches")
+	var saved := ConfigFile.new()
+	jobs.store(saved)
+	saved.erase_section("external_events")
+	var legacy := Jobs.new()
+	legacy.restore(saved)
+	check.call(legacy.lab.events.pending.has("slots") and legacy.lab.events.pending.has("offer"),"0.9 deployments get one conversation")
+	legacy.lab.events.acknowledge(["slots"])
+	check.call(_resume(legacy).lab.events.pending==["offer"],"do not acknowledge unrelated updates")
+
+static func _updates(check: Callable) -> void:
+	var jobs := Jobs.new()
+	jobs.begin(jobs.current())
+	jobs.note().place="A-12"
+	jobs.submit()
+	jobs.note().place=jobs.current().target
+	jobs.submit()
+	jobs=_resume(jobs)
+	_solve_lookup(jobs,0)
+	check.call(jobs.lab.low==["Q-001"],"two errors and correction on one question count once")
+	jobs.accept()
+	jobs.begin(jobs.tasks[1])
+	jobs.note().loan="S-21"
+	jobs.submit()
+	jobs.advance_response(120000)
+	check.call(jobs.lab.low.size()==2 and jobs.lab.delays.size()==1 and jobs.lab.unlocked.is_empty(),"two distinct errors held until third closure")
+	_solve_lookup(jobs,2)
+	check.call(jobs.lab.unlocked==["slots"] and jobs.lab.events.pending.count("slots")==1,"slot grant after repeated lookup failures")
+	jobs=_resume(jobs)
+	check.call(jobs.lab.unlocked==["slots"] and jobs.lab.events.pending.count("slots")==1,"grant survives without replay")
+	var lab := Lab.new()
+	lab.settle("a",{"low":true},false,1)
+	lab.settle("b",{"invented":true},true,2)
+	lab.settle("c",{},false,3)
+	check.call(lab.unlocked.is_empty(),"mixed signals never add together")
+	lab.settle("d",{"invented":true},true,4)
+	check.call(lab.unlocked==["slots","extract"] and lab.reason=="delay","simultaneous independent grants")
+	jobs=_readers()
+	for i in [3,4]:
+		jobs.begin(jobs.tasks[i])
+		var d := jobs.note()
+		Rules.pick(d,2)
+		check.call(not jobs.reanalyze() and not jobs.submit().ended and d.revised and d.remaining_ms==120000,"partial invented answer triggers automatic recovery")
+		jobs.advance_response(120000)
+	check.call(jobs.lab.invented.size()==2 and "extract" in jobs.lab.unlocked and not jobs.lab.used,"two separate fabricated replies with follow-ups")
+	jobs=_resume(jobs)
+	jobs.begin(jobs.tasks[5])
+	check.call(not jobs.reanalyze() and not jobs.lab.used,"no consumption on incomplete draft")
+	_both(jobs.note(),1)
+	var picks: Array=jobs.note().picks.duplicate()
+	jobs.advance_response(11111)
+	check.call(jobs.reanalyze() and not jobs.reanalyze() and jobs.note().picks==picks and jobs.note().remaining_ms==108889 and jobs.note().requests==0,"manual reanalysis preserves clock and selections")
+	jobs=_resume(jobs)
+	check.call(jobs.lab.used and jobs.note().revised and jobs.train("rag") and not jobs.note().fill,"use saved and research during last draft only affects new work")
+	jobs=_readers()
+	jobs.begin(jobs.tasks[3])
+	Rules.pick(jobs.note(),1)
+	jobs.submit()
+	jobs.advance_response(120000)
+	check.call(jobs.lab.invented.is_empty(),"unspecific answer is not invented evidence")
+
+static func _generation(check: Callable) -> void:
+	var jobs := _readers()
+	check.call(jobs.train("rag") and jobs.train("decode") and jobs.train("top") and jobs.balance_tenths()==6,"advanced price and Top-k")
+	jobs.begin(jobs.tasks[3])
+	var d := jobs.note()
+	d.page="a6"
+	Rules.pick(d,1)
+	d.slot=0
+	var old := Rules.sentence(jobs.current(),d,0)
+	check.call(not Rules.rewrite(d,"유령") and Rules.rewrite(d,"유리병") and not Rules.rewrite(d,"창턱"),"one constraint on selected passage only")
+	var pool := Rules.choices(d,d.page,0)
+	check.call(pool.size()==3 and 4 in pool and not 4 in Rules.choices(d,d.page,1),"constrained support only in one slot")
+	for id in pool:
+		check.call("유리병" in Rules.option_text(jobs.current(),d,d.page,id),"keyword in each rewritten option")
+	for id in ["a6","a18","A-12","a18"]: Lab.visit(d,id)
+	jobs=_resume(jobs)
+	d=jobs.note()
+	check.call(Rules.sentence(jobs.current(),d,0)==old and Rules.choices(d,d.page,0)==pool and d.visited==["a18","A-12","a6"],"rewritten candidates, unchanged draft and history survive")
+	Rules.pick(d,4)
+	d.page="a18"
+	Rules.pick(d,0)
+	check.call(jobs.submit().score==100,"constrained supported wording uses ordinary scoring")
+	for page in Texts.PAGES:
+		var words: Array=Rules.WORDS.get(page,[])
+		check.call(words.size()==2 and words.all(func(word):return word in Texts.PAGES[page][3]),"attested constraints "+page)
+	check.call(Rules.WORDS.size()==Texts.PAGES.size(),"all passages have keywords")

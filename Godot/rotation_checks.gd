@@ -96,7 +96,7 @@ static func verify(check: Callable) -> void:
 			for page in task.get("pages",[]):
 				if Texts.shelf(page) not in inventory.records: clean=false
 		first[order[0]]=true
-		check.call(clean and Rotation.valid(tiers) and previous_kinds!=order,"unique feasible schedule %d" % n)
+		check.call(clean and Rotation.valid(tiers) and [1,2,3,4].all(func(k): return k in order) and previous_kinds!=order,"unique feasible schedule %d" % n)
 		previous_kinds=order
 		previous_questions=questions
 		for i in 6:

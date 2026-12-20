@@ -107,12 +107,42 @@ func circulation(id: String) -> String:
 		"대출 중": return "대출 중 · %s 반납 예정" % b.due
 	return "대출 가능 · %d권 남음" % b.stock
 
-func search(text: String) -> Array:
+const RELATED := [
+	["영화표","입장권","영화","극장","상영"], ["천문","하늘","별자리","관측","우주","별빛"],
+	["사진","촬영","카메라","렌즈","영상","타이머","필름"], ["고정촬영","흔들리지","삼각대","기대고"],
+	["녹음","소리","음향","목소리"], ["씨앗","싹","식물","원예","화분"],
+	["요리","주방","빵","식탁","음식"], ["장부","경제","가계","회계"],
+	["바다","해안","항구","파도","섬"], ["여행","산책","지도","길찾기"],
+	["그림","그리기","그려","회화","미술","물감"], ["음악","합창","노래","연주"],
+	["환경","빗물","강둑","생태"], ["자전거","바퀴","페달"], ["아동","어린이","아이"],
+	["쪽지","편지","봉투","우체통"], ["빛","햇살","햇빛","채광","그림자"]
+]
+
+static func related(query: String) -> Array:
+	var terms := []
+	for group in RELATED:
+		for term in group:
+			if query.contains(term) or (query.length()>=2 and term.contains(query)):
+				for synonym in group:
+					if synonym not in terms and synonym!=query: terms.append(synonym)
+				break
+	return terms
+
+func search(text: String, expanded := false) -> Array:
 	var query := text.to_lower().replace(" ","")
+	var terms := related(query) if expanded and not query.is_empty() else []
+	var extra := []
 	var found := []
 	for code in shelves:
 		for id in shelves[code]:
 			var b := book(id)
 			var key := "%s|%s|%s|%s" % [b.title,b.author,b.topic,Catalog.location(id)]
-			if key.to_lower().replace(" ","").contains(query): found.append(id)
-	return found
+			key=key.to_lower().replace(" ","")
+			if key.contains(query): found.append(id)
+			elif not terms.is_empty():
+				var full := key+"|"+str(b.intro).replace(" ","")
+				for term in terms:
+					if full.contains(term):
+						extra.append(id)
+						break
+	return found+extra

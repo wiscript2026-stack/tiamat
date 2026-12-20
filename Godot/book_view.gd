@@ -16,6 +16,28 @@ func start(controller) -> void:
 	super.start(controller)
 	collection=game.jobs.collection
 
+func setup_search(entry: LineEdit, rect: Rect2) -> void:
+	add_child(entry)
+	entry.position=rect.position
+	entry.size=rect.size
+	entry.clear_button_enabled=true
+	entry.max_length=42
+	entry.add_theme_font_override("font",ui_font)
+	entry.add_theme_font_size_override("font_size",16)
+	entry.add_theme_color_override("font_color",WHITE)
+	entry.add_theme_color_override("font_placeholder_color",SKY)
+	entry.add_theme_color_override("caret_color",MINT)
+	for key in ["normal","focus"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color=Color("08192e")
+		style.set_border_width_all(1)
+		style.border_color=MINT if key=="focus" else Color("365d80")
+		style.set_corner_radius_all(9)
+		style.content_margin_left=16
+		style.content_margin_right=12
+		entry.add_theme_stylebox_override(key,style)
+	entry.text_submitted.connect(func(_text: String): entry.release_focus())
+
 func _cover(p: Vector2, code: String, factor: float) -> void:
 	# A pocket-sized illustration generated from the edition identity.
 	draw_set_transform(p,0,Vector2.ONE*factor)

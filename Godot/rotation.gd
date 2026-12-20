@@ -61,7 +61,7 @@ var first := false
 static func _type(tier: int) -> int:
 	return maxi(1,tier-1)
 
-static func valid(tiers: Array) -> bool:
+static func valid(tiers: Array, minimum_types := 4) -> bool:
 	var cap := 0
 	var types := {}
 	var last := 0
@@ -74,7 +74,7 @@ static func valid(tiers: Array) -> bool:
 		last=kind
 		types[kind]=true
 		cap+=20+3*(tier-1)
-	return tiers.size()==SIZE and types.size()>=3 and cap>=141 and cap<=165
+	return tiers.size()==SIZE and types.size()>=minimum_types and cap>=141 and cap<=165
 
 func _draw_order(prior: Array) -> Array:
 	# Whole-sequence rejection preserves relative weights within the valid set.
@@ -109,7 +109,14 @@ func build(collection: Collection, old: Array, issued: int, seed_value: int, old
 	books.populate(rng,old_shelves)
 	return _assign(old,issued)
 
-func _assign(old: Array, issued: int) -> Dictionary:
+func refill(collection: Collection, old: Array, offset: int, legacy: bool) -> Dictionary:
+	rng.randomize()
+	books=collection
+	# A fixed-order legacy save only contains the original 27 books.
+	if legacy: books.populate(rng,{})
+	return _assign(old,old.size(),offset)
+
+func _assign(old: Array, issued: int, offset := 0) -> Dictionary:
 	var prior := []
 	for i in old.size():
 		var t: Dictionary=old[i]
@@ -139,7 +146,7 @@ func _assign(old: Array, issued: int) -> Dictionary:
 			for page in t.pages:
 				var code := Texts.shelf(page)
 				t.titles[code]=books.book(code).title
-		t.id="Q-%03d" % (i+1)
+		t.id="Q-%03d" % (offset+i+1)
 		t.difficulty=tier
 		t.patron=rng.randi_range(Patrons.HURRIED,Patrons.PATIENT)
 		tasks[i]=t
@@ -192,7 +199,7 @@ func _lookup(tier: int) -> Dictionary:
 				q+="\n%s 작가의 책을 찾고 있어요.\n서가 위치와 대출 여부를 알려 주세요." % b.author
 	return {"subject":subject,"signature":"lookup/"+code,"target":code,"targets":[code],
 		"question":q,"thanks":thanks+"\n위치까지 알려 주셔서 고마워요.",
-		"hint":"전관 검색이나 평면도로 책을 찾고\n위치와 대출 기록을 채택하세요.",
+		"hint":"분류 단서  ·  %s\n위치와 대출 기록을 채택하세요." % b.topic,
 		"farewell":"찾는 책을 계속 설명하니 지치네요.\n직접 서가를 둘러볼게요.",
 		"timeout_reply":"이제 그만 기다리고 안내 데스크에 물어볼게요."}
 
@@ -204,7 +211,7 @@ func _story(tier: int) -> Dictionary:
 	var id := _pick(ids)
 	var clues: Array=Anthology.STORIES[id]
 	var t := {"signature":family+id,"kind":tier-1,"targets":[id],"target":id,
-		"hint":"원문에서 두 대목을 골라 보세요.\n검토할 때 사서 대조도 가능해요."}
+		"hint":"원문에서 두 대목을 골라 보세요.\n확인한 내용만 먼저 보낼 수 있어요."}
 	if tier==3:
 		t.subject="장면으로 제목 찾기"
 		t.question="%s\n%s\n%s" % [clues[0],clues[1],["제목이 기억나지 않아요.","어떤 책이었을까요?","이 두 장면이 나온 책을 찾아주세요."][rng.randi()%3]]
@@ -285,7 +292,7 @@ func _pair() -> Dictionary:
 		"subject":"용도에 맞는 두 권 추천","goal":"두 권  ·  오늘 대출","slots":[pair[1],pair[2]],
 		"question":"%s\n%s%s %s에 쓸 책을\n오늘 한 권씩 빌리고 싶어요." % [pair[0],pair[1],
 			"와" if (pair[1].unicode_at(pair[1].length()-1)-0xac00)%28==0 else "과",pair[2]],
-		"pages":pages,"hint":"용도별로 다른 책과 대출 기록을 확인해요.\n후보가 부족하면 검토에서 사서 대조를 눌러요.",
+		"pages":pages,"hint":"용도별로 다른 책을 고르고\n두 권의 대출 기록을 확인하세요.",
 		"thanks":"두 권을 어떻게 쓰면 될지 알겠어요. 오늘 바로 빌려 갈게요!",
 		"farewell":"두 권을 고르는 데 너무 오래 걸리네요. 직접 고를게요.",
 		"timeout_reply":"이제 출발해야겠어요. 다음에 다시 올게요."}

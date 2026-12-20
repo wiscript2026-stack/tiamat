@@ -16,6 +16,7 @@ const CHECK := Rect2(615,674,275,56)
 const SEND := Rect2(902,674,252,56)
 const NEXT := Rect2(446,674,708,56)
 
+var tools := preload("res://workbench.gd").new()
 var task: Dictionary
 var data: Dictionary
 var pages: Array[String] = []
@@ -30,6 +31,8 @@ func start(controller) -> void:
 	super.start(controller)
 	task=game.jobs.current()
 	data=game.jobs.note()
+	add_child(tools)
+	tools.start(controller)
 	var previous := ""
 	for page in task.pages:
 		var book := Texts.shelf(page)
@@ -60,6 +63,8 @@ func _remove_box(i: int) -> Rect2:
 
 func _refresh(focus := "") -> void:
 	hot=focus
+	tools.visible=mode=="read"
+	if mode=="read" and not _hidden_ending(): game.jobs.lab.visit(data,data.page)
 	hover(false)
 	targets.clear()
 	pages=Texts.pages_for(task,_book())
@@ -83,7 +88,7 @@ func _refresh(focus := "") -> void:
 		targets["home"]=HOME
 	elif mode=="review":
 		targets["edit"]=EDIT
-		if not data.revised and Rules.count(data)==2: targets["check"]=CHECK
+		if game.jobs.lab.can_extract(data) and Rules.count(data)==2: targets["check"]=CHECK
 		targets["send"]=SEND
 	else:
 		targets["next"]=NEXT
@@ -94,6 +99,7 @@ func _home() -> void:
 	game.page.missions.show_queue()
 
 func back() -> void:
+	if tools.close(): return
 	if mode=="read" or result.get("ended",false):
 		_home()
 		return
@@ -138,7 +144,7 @@ func _act(key: String) -> void:
 			focus="next"
 			sound="open" if result.score==100 else "receive"
 		"check":
-			if not Rules.consult(data): return
+			if not game.jobs.reanalyze(): return
 			mode="consult"
 			focus="next"
 			sound="receive"
@@ -148,7 +154,9 @@ func _act(key: String) -> void:
 		"unfold": data.unfolded=true
 		"tool":
 			if task.kind==2: data.questioned=true
-			elif task.kind==4: data.checked.append(_book())
+			elif task.kind==4:
+				data.checked.append(_book())
+				game.jobs.lab.visit(data,_book())
 			sound="receive"
 		_:
 			var i := key.right(1).to_int()
@@ -188,6 +196,7 @@ func _step(step: int) -> void:
 	queue_redraw()
 
 func handle(e: InputEvent) -> void:
+	if mode=="read" and tools.input_event(e): return
 	if e is InputEventMouseMotion:
 		_point(e.position)
 	elif e is InputEventMouseButton and e.pressed:
@@ -195,7 +204,7 @@ func handle(e: InputEvent) -> void:
 			back()
 		elif e.button_index==MOUSE_BUTTON_LEFT:
 			_point(e.position)
-			if mode=="review" and not POPUP.has_point(e.position): back()
+			if mode=="review" and not _popup().has_point(e.position): back()
 			else: _act(hot)
 		elif mode=="read" and e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			_next_page(1 if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1)
@@ -267,8 +276,9 @@ func _header() -> void:
 	label("공간 정보",601,41,18,WHITE if hot=="map" else SKY,bold,HORIZONTAL_ALIGNMENT_CENTER,134)
 	label("도서 열람",765,41,18,MINT,bold,HORIZONTAL_ALIGNMENT_CENTER,134)
 	strip(Rect2(774,79,116,4),MINT,2)
-	draw_circle(Vector2(1228,42),4,GOLD)
-	label("시범 운영",1243,41,BODY,GOLD,bold)
+	if tools.actions.is_empty():
+		draw_circle(Vector2(1228,42),4,GOLD)
+		label("시범 운영",1243,41,BODY,GOLD,bold)
 	_button("home",HOME,"메인 콘솔")
 	arrow(Vector2(1404,43),MINT,false)
 	strip(Rect2(48,104,1504,95),CARD,13,RULE)
@@ -282,8 +292,18 @@ func _header() -> void:
 		label(q,268,135,17,WHITE,bold)
 		label("“"+task.get("clue","봉투를 흔드니까 달그락 소리가 났어요.")+"”",268,169,BODY,GOLD)
 	else: _text(q,268,151,1025,17,WHITE,28,true,bold)
-	strip(Rect2(1316,131,211,40),Color("243b4b"),7)
-	label(task.goal,1316,151,15,GOLD,bold,HORIZONTAL_ALIGNMENT_CENTER,211)
+	var analysis: bool="slots" in data.skills
+	strip(Rect2(1316,116,211,70) if analysis else Rect2(1316,131,211,40),Color("243b4b"),7)
+	label(task.goal,1316,137 if analysis else 151,15,GOLD,bold,HORIZONTAL_ALIGNMENT_CENTER,211)
+	if analysis:
+		var status := "근거 선택  %d / 2" % Rules.count(data)
+		if task.kind==3 and data.sources.any(Texts.ending): status="결말 인용됨"
+		if task.kind==4:
+			var checked := {}
+			for src in data.sources:
+				if Texts.shelf(src) in data.checked: checked[Texts.shelf(src)]=true
+			status="대출 확인  %d / 2" % checked.size()
+		label(status,1316,166,14,MINT,bold,HORIZONTAL_ALIGNMENT_CENTER,211)
 
 func _directory() -> void:
 	var chapters: bool = task.kind==3
@@ -371,7 +391,7 @@ func _suggestions() -> void:
 		strip(box,Color("11424a") if selected else Color("18415d") if focused else Color("091e34"),10,c if selected or focused else RULE)
 		draw_circle(Vector2(1062,y),14,c if selected else Color("1c3850"))
 		label(str(i+1),1048,y,15,INK if selected else c,mono,HORIZONTAL_ALIGNMENT_CENTER,28)
-		_text(Texts.sentence(task,data.page,pool[i]),1091,y,416,BODY,WHITE,25,true)
+		_text(Rules.option_text(task,data,data.page,pool[i]),1091,y,416,BODY,WHITE,25,true)
 
 func _footer() -> void:
 	draw_rect(Rect2(0,706,1600,194),Color("0a2038"))
@@ -400,13 +420,21 @@ func _footer() -> void:
 	keycap("← →","답변 칸",344,879,SKY)
 	keycap("1–4","후보 선택",497,879,SKY)
 	keycap("R","검토",657,879,SKY)
-	label("맞는 후보가 없으면 두 칸을 채운 뒤 답변 검토에서 사서에게 대조를 요청하세요." if not data.revised else "후보가 추가됐습니다. 원문과 맞는 문장을 직접 골라 주세요.",784,879,SMALL,GOLD if not data.revised else MINT)
+	var tip := "확인한 내용만 먼저 보낼 수 있어요. 재질문을 받으면 원문을 다시 분석합니다."
+	if game.jobs.lab.can_extract(data): tip="두 문장을 고른 뒤 답변 검토에서 원문을 다시 분석할 수 있어요."
+	if data.revised: tip="후보가 추가됐습니다. 원문과 맞는 문장을 직접 골라 주세요."
+	label(tip,784,879,SMALL,MINT if data.revised else GOLD)
+
+func _popup() -> Rect2:
+	return Rect2(171,132,1258,636) if mode=="review" and "nli" in data.skills else POPUP
 
 func _dialog() -> void:
 	draw_rect(FRAME,Color("010916d1"))
-	strip(POPUP.grow(7),Color("17365b63"),25)
-	strip(POPUP,Color("0a1e39"),18,Color("5883a6"))
-	var title_text := "답변 검토" if mode=="review" else "사서 대조" if mode=="consult" else "이용자 반응"
+	var rect := _popup()
+	var compare := rect!=POPUP
+	strip(rect.grow(7),Color("17365b63"),25)
+	strip(rect,Color("0a1e39"),18,Color("5883a6"))
+	var title_text := "답변 검토" if mode=="review" else "원문 재분석" if mode=="consult" else "이용자 반응"
 	label(title_text,446,182,23,WHITE,bold)
 	label(task.id,1034,182,18,SKY,mono,HORIZONTAL_ALIGNMENT_RIGHT,120)
 	draw_line(Vector2(446,219),Vector2(1154,219),RULE)
@@ -414,30 +442,43 @@ func _dialog() -> void:
 		_feedback()
 		return
 	if mode=="consult":
-		label("자료실 사서",446,258,BODY,MINT,bold)
-		_text("아직 이용자에게 보내지 않았어요. 선택한 문장의 출처를 찾아뒀으니\n새 후보를 읽고 원문과 비교해 보세요.",446,300,700,18,WHITE,30)
+		label("TM-0000   /   근거 문장 추출 완료",446,258,BODY,MINT,bold)
+		_text("선택한 대목에서 응답 후보를 추가했습니다. 초안은 그대로입니다.\n아래 원문을 읽고 보낼 문장을 직접 골라 주세요.",446,300,700,18,WHITE,30)
 	else:
-		label(PATRON_LABEL,446,258,BODY,MINT,bold)
-		_text(task.question.replace("\n"," "),446,300,698,17,WHITE,29)
+		label(PATRON_LABEL,213 if compare else 446,251 if compare else 258,BODY,MINT,bold)
+		_text(task.question.replace("\n"," "),213 if compare else 446,284 if compare else 300,1160 if compare else 698,17,WHITE,25)
+	if compare:
+		label("선택한 원문",213,342,BODY,SKY,bold)
+		label("답변 초안",812,342,BODY,SKY,bold)
 	for i in 2:
 		var y := 367+123*i
 		var src: String=data.sources[i]
-		strip(Rect2(446,y,708,113),Color("11304c"),10,RULE)
+		if not compare: strip(Rect2(446,y,708,113),Color("11304c"),10,RULE)
 		var header := "%02d    %s" % [i+1,task.slots[i]]
 		var msg := "작성한 문장이 없습니다."
 		if src!="":
 			header+="     /     %s   %d쪽" % [collection.book(Texts.shelf(src)).title,Texts.PAGES[src][1]]
 			msg=Texts.PAGES[src][3] if mode=="consult" else Rules.draft(task,data,i)
-		label(header,467,y+23,SMALL,MINT,bold)
-		_text(msg,467,y+69,664,BODY,WHITE if src!="" else SKY,23,true)
+		if compare:
+			strip(Rect2(210,y,576,113),Color("103849"),10,RULE)
+			strip(Rect2(810,y,580,113),Color("11304c"),10,RULE)
+			label(header,229,y+21,SMALL,MINT,bold)
+			_text(Texts.PAGES[src][3] if src!="" else "출처를 선택하세요.",229,y+68,534,15,WHITE,21,true)
+			label("자연어 추론   /   "+Rules.support(data.picks[i]),829,y+21,SMALL,SKY if src=="" else MINT if data.picks[i]%4==0 else GOLD,bold)
+			_text(msg,829,y+68,540,15,WHITE,21,true)
+		else:
+			label(header,467,y+23,SMALL,MINT,bold)
+			_text(msg,467,y+69,664,BODY,WHITE if src!="" else SKY,23,true)
 	if mode=="review":
 		label(Rules.issue(task,data),446,637,BODY,GOLD)
 		_button("edit",EDIT,"수정하기")
-		var help := "사서 대조 요청" if Rules.count(data)==2 else "두 문장 선택 후 대조 가능"
-		_button("check",CHECK,"후보 추가 완료" if data.revised else help)
+		if game.jobs.lab.can_extract(data):
+			_button("check",CHECK,"원문 재분석" if Rules.count(data)==2 else "두 문장 선택 후 재분석")
+		else:
+			label("원문 재분석 완료" if data.revised else "일부만 답변해도 됩니다.",615,702,SMALL,SKY,ui_font,HORIZONTAL_ALIGNMENT_CENTER,275)
 		_button("send",SEND,"답변 보내기",true)
 	else:
-		label("이 문의에 한해 후보가 늘어납니다. 선택한 문장은 그대로 남습니다.",446,637,BODY,SKY)
+		label("아직 이용자에게 보내지 않았습니다.",446,637,BODY,SKY)
 		_button("next",NEXT,"후보 다시 살펴보기",true)
 
 func _feedback() -> void:
@@ -459,6 +500,6 @@ func _feedback() -> void:
 	if result.ended:
 		budget_receipt(Rect2(446,607,708,50))
 	else:
-		var status := "원문과 보완된 후보를 다시 대조하세요." if data.revised else "두 칸을 채우면 사서에게 대조를 요청할 수 있습니다."
+		var status := "질문을 반영해 원문을 다시 분석했습니다. 후보를 다시 확인하세요."
 		label(status,447,632,BODY,SKY)
 	_button("next",NEXT,"메인 콘솔로 돌아가기" if result.ended else "다시 열람하기",true)

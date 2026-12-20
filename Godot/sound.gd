@@ -46,7 +46,7 @@ func update(settings: Dictionary, room: String) -> void:
 		for player in pool: player.stop()
 
 func _process(delta: float) -> void:
-	var target := music * (0.0 if muted or current_space == "boot" else 0.46 if current_space == "talk" else 1.0)
+	var target := music * (0.0 if muted or current_space == "boot" else 0.46 if current_space in ["talk","event"] else 1.0)
 	pad.volume_linear = lerpf(pad.volume_linear,target,1.0-exp(-delta*5.0))
 
 func play(kind: String) -> void:

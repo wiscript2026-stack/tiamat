@@ -16,51 +16,42 @@ var room: Dictionary
 var results := []
 var chips := []
 var preview := false
+var searchable := false
+var expanded := false
 var hot := ""
 var inspected := ""
 
 func start(controller) -> void:
 	super.start(controller)
 	hide()
-	add_child(entry)
-	entry.position=SEARCH.position
-	entry.size=SEARCH.size
-	entry.placeholder_text="전관 검색    제목 · 저자 · 분류 · 서가"
-	entry.clear_button_enabled=true
-	entry.max_length=42
-	entry.add_theme_font_override("font",ui_font)
-	entry.add_theme_font_size_override("font_size",16)
-	entry.add_theme_color_override("font_color",WHITE)
-	entry.add_theme_color_override("font_placeholder_color",SKY)
-	entry.add_theme_color_override("caret_color",MINT)
-	for key in ["normal","focus"]:
-		var style := StyleBoxFlat.new()
-		style.bg_color=Color("08192e")
-		style.set_border_width_all(1)
-		style.border_color=MINT if key=="focus" else Color("365d80")
-		style.set_corner_radius_all(9)
-		style.content_margin_left=16
-		style.content_margin_right=12
-		entry.add_theme_stylebox_override(key,style)
+	setup_search(entry,SEARCH)
 	entry.text_changed.connect(_searched)
-	entry.text_submitted.connect(func(_text: String): entry.release_focus())
 
 func open(snapshot: Dictionary, in_preview := false) -> void:
 	state=snapshot
 	preview=in_preview
+	var skills: Array=game.jobs.lab.owned if preview else game.jobs.note().skills
+	searchable="index" in skills
+	expanded=searchable and "expand" in skills
+	entry.visible=searchable
+	entry.editable=searchable
+	entry.placeholder_text="확장 검색    제목 · 저자 · 관련 표현" if expanded else "전관 검색    제목 · 저자 · 분류 · 서가"
 	hot=""
 	inspected=""
 	var level := clampi(int(state.get("floor",0)),0,2)
 	var area := clampi(int(state.get("area",-1)),-1,3)
 	room=Catalog.FLOORS[level].rooms[area] if area>=0 else {}
 	if room.get("shelves",[]).is_empty(): room={}
+	if room.is_empty() and not searchable:
+		state.open=false
+		return
 	chips=[""]
 	if not room.is_empty(): chips.append_array(room.shelves)
 	state.floor=level
 	state.area=area
 	if state.get("stack") not in chips: state.stack=""
 	state.page=maxi(0,int(state.get("page",0)))
-	state.query=str(state.get("query",""))
+	state.query=str(state.get("query","")) if searchable else ""
 	state.open=true
 	entry.text=state.query
 	_load_results()
@@ -69,7 +60,7 @@ func open(snapshot: Dictionary, in_preview := false) -> void:
 	if not preview: game.save()
 
 func _load_results() -> void:
-	if state.query.strip_edges()!="" or room.is_empty(): results=collection.search(state.query)
+	if searchable and (state.query.strip_edges()!="" or room.is_empty()): results=collection.search(state.query,expanded)
 	elif state.stack!="": results=collection.shelves[state.stack].duplicate()
 	else:
 		results=[]
@@ -81,6 +72,7 @@ func _load_results() -> void:
 	queue_redraw()
 
 func _searched(query: String) -> void:
+	if not searchable and query!="": return
 	state.query=query
 	state.page=0
 	state.erase("order")
@@ -174,7 +166,8 @@ func handle(e: InputEvent) -> void:
 			KEY_LEFT, KEY_PAGEUP: _act("prev")
 			KEY_RIGHT, KEY_PAGEDOWN: _act("next")
 			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6: _act(str(e.keycode-KEY_1))
-			KEY_SLASH: entry.grab_focus()
+			KEY_SLASH:
+				if searchable: entry.grab_focus()
 			KEY_TAB: _act("filter"+str(posmod(chips.find(state.stack)+1,chips.size())))
 			KEY_BACKSPACE: close()
 
@@ -192,6 +185,12 @@ func _draw() -> void:
 	var caption := "전관 소장 목록" if room.is_empty() else "%d층  %s" % [state.floor+1,room.title]
 	label(caption,313,130,22,WHITE,bold)
 	label("%d종" % results.size(),600,131,BODY,MINT,bold)
+	if not searchable:
+		strip(SEARCH,Color("0a192e"),9,RULE)
+		padlock(SEARCH.get_center(),SKY,1.14)
+		var tip := "전관 검색 잠김  ·  역색인 검색 연구 필요  (2 P)"
+		if "index" in game.jobs.lab.owned: tip="검색은 새로 시작하는 문의부터 사용할 수 있습니다."
+		label(tip,SEARCH.position.x,167,SMALL,SKY,ui_font,HORIZONTAL_ALIGNMENT_CENTER,SEARCH.size.x)
 	var pos := CLOSE.get_center()
 	for v in [Vector2(7,7),Vector2(7,-7)]: draw_line(pos-v,pos+v,WHITE if hot=="close" else SKY,2,true)
 	for i in chips.size():
@@ -199,7 +198,7 @@ func _draw() -> void:
 		var name_text := "전체 도서" if room.is_empty() else "자료실 전체"
 		if i>0: name_text=code+"   "+Catalog.book(code).topic
 		_button(_chip(i),name_text,"filter"+str(i),state.query=="" and state.stack==code)
-	if state.query!="": label("전관 검색 결과",960,205,SMALL,MINT)
+	if state.query!="": label("관련 표현 포함" if expanded else "전관 검색 결과",1016,205,SMALL,MINT)
 	_button(SHUFFLE,"다른 책 보기","more",false,results.size()>PER_PAGE)
 	var visible_ids := _visible_ids()
 	if visible_ids.is_empty():
@@ -231,4 +230,4 @@ func _draw() -> void:
 	_button(PREV,"","prev",false,state.page>0)
 	_button(NEXT,"","next",false,state.page<_last())
 	label("%d / %d" % [state.page+1,_last()+1],740,770,BODY,WHITE,mono,HORIZONTAL_ALIGNMENT_CENTER,120)
-	label("미리 보기" if preview else "제목·저자·분류 통합 검색",1010,769,SMALL,SKY,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,334)
+	label("미리 보기" if preview else "제목·저자·분류 통합 검색" if searchable else "서가를 선택해 목록을 넘겨 보세요",1010,769,SMALL,SKY,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,334)

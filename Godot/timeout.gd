@@ -27,7 +27,7 @@ func handle(event: InputEvent) -> void:
 		back()
 
 func _draw() -> void:
-	var task: Dictionary = game.jobs.current()
+	var task: Dictionary = game.jobs.receipt.task
 	draw_rect(FRAME,Color("0108168c"))
 	strip(SHEET.grow(8),Color("1229495c"),26)
 	strip(SHEET,Color("0a1e39"),18,Color("436685"))

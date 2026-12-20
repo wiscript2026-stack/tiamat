@@ -12,6 +12,7 @@ const REVIEW := Rect2(1376,774,164,70)
 const SEARCH := Rect2(809,23,182,48)
 const ACTIONS := {"search":SEARCH,"home":HOME,"up":UP,"down":DOWN,"back":BACK,"place":PLACE,"loan":LOAN,"review":REVIEW}
 
+var tools := preload("res://workbench.gd").new()
 var stacks := preload("res://stacks.gd").new()
 var plan := Plan.new()
 var reply := Reply.new()
@@ -27,21 +28,26 @@ func start(controller) -> void:
 	data = game.jobs.note()
 	add_child(plan)
 	plan.start(controller)
+	add_child(tools)
+	tools.start(controller)
 	add_child(reply)
 	reply.start(controller)
 	add_child(stacks)
 	stacks.start(controller)
 	stacks.selected.connect(_inspect)
 	stacks.dismissed.connect(_refresh)
+	if data.shelf!="": game.jobs.lab.visit(data,data.shelf)
 	_refresh()
 	if data.get("browse",{}).get("open",false): stacks.open(data.browse)
 
 func _browse(index: int) -> void:
+	if index<0 and not _enabled("search"): return
 	var code: String = _area().shelves[index] if index>=0 else ""
 	data.browse={"floor":data.floor,"area":data.area if index>=0 else -1,"stack":code}
 	stacks.open(data.browse)
 
 func _inspect(id: String) -> void:
+	game.jobs.lab.visit(data,id)
 	for f in Catalog.FLOORS.size():
 		var rooms: Array=Catalog.FLOORS[f].rooms
 		for j in rooms.size():
@@ -49,7 +55,7 @@ func _inspect(id: String) -> void:
 				data.floor=f
 				data.area=j
 				data.shelf=id
-				data.browse.selected=id
+				if data.has("browse") and stacks.state==data.browse and id in stacks.results: data.browse.selected=id
 				_refresh()
 				game.audio.play("receive")
 				game.save()
@@ -69,7 +75,7 @@ func _row_box(i: int) -> Rect2:
 	return Rect2(1056,320+126*i,484,114)
 
 func _enabled(key: String) -> bool:
-	if key=="search": return game.jobs.rotating()
+	if key=="search": return "index" in data.skills
 	if task.has("kind"):
 		match key:
 			"place": return not Texts.pages_for(task,data.shelf).is_empty()
@@ -85,6 +91,9 @@ func _enabled(key: String) -> bool:
 	return false
 
 func _hovered(point: Vector2) -> String:
+	if "slots" in data.skills and not task.has("kind"):
+		if Rect2(1048,787,308,36).has_point(point): return "locate"
+		if Rect2(1048,824,308,36).has_point(point): return "status"
 	pointed = plan.hit(point)
 	if pointed.x>=0: return "map"
 	if Plan.LIFT_UP.has_point(point-Plan.ORIGIN) and _enabled("up"): return "up"
@@ -123,6 +132,7 @@ func resume_inspection() -> void:
 	_refresh()
 
 func back() -> void:
+	if tools.close(): return
 	if stacks.visible:
 		stacks.close()
 		return
@@ -153,7 +163,9 @@ func _select(area: int, index: int) -> void:
 		_refresh()
 		_browse(index)
 		return
-	if index>=0: data.shelf=_area().shelves[index]
+	if index>=0:
+		data.shelf=_area().shelves[index]
+		game.jobs.lab.visit(data,data.shelf)
 	_refresh()
 	game.audio.play("receive" if index>=0 else "move")
 	game.save()
@@ -174,6 +186,8 @@ func _change_floor(step: int) -> void:
 func _activate(key: String) -> void:
 	if key=="map":
 		_select(pointed.x,pointed.y)
+	elif key in ["locate","status"]:
+		tools.jump_lookup("place" if key=="locate" else "loan")
 	elif key.is_valid_int() and int(key)<_rows():
 		if data.area<0: _select(int(key),-1)
 		else: _select(data.area,int(key))
@@ -228,6 +242,7 @@ func handle(event: InputEvent) -> void:
 	if reply.visible:
 		reply.handle(event)
 		return
+	if tools.input_event(event): return
 	if event is InputEventMouseMotion:
 		keyboard = false
 		var last := pointed
@@ -283,6 +298,11 @@ func _header() -> void:
 		draw_line(Vector2(839,49),Vector2(845,55),MINT,2,true)
 		label("전관 검색",862,46,BODY,MINT,bold)
 		label("/",961,46,BODY,SKY,mono)
+	else:
+		strip(SEARCH,Color("0b1b2e"),10,RULE)
+		padlock(SEARCH.get_center(),SKY)
+		label("전관 검색",821,46,14,SKY,bold)
+		label("다음 문의" if "index" in game.jobs.lab.owned else "연구 필요",923,46,14,SKY,bold)
 	draw_circle(Vector2(1196,47),4,MINT,true,-1,true)
 	label("TM-0000",1214,46,17,SKY,mono)
 	strip(HOME,Color("193b55") if hot=="home" else Color("0c2139"),10,MINT if hot=="home" else RULE)
@@ -294,6 +314,8 @@ func _inspector() -> void:
 	strip(Rect2(1080,136,21,15),Color.TRANSPARENT,4,MINT,2)
 	stroke([Vector2(1085,151),Vector2(1085,156),Vector2(1091,151)],MINT,1.6)
 	label(PATRON_LABEL,1114,145,BODY,MINT,bold)
+	if not task.has("kind"):
+		label("분류  ·  "+collection.book(task.target).topic,1246,145,SMALL,GOLD,bold)
 	label(task.id,1432,144,16,SKY,mono,HORIZONTAL_ALIGNMENT_RIGHT,84)
 	var lines: PackedStringArray = task.question.split("\n")
 	for i in lines.size():
@@ -439,7 +461,12 @@ func _controls() -> void:
 	label("%d / 2" % count,1160,764,15,MINT,mono)
 	for key in ["place","loan"]:
 		var y := 805 if key=="place" else 842
+		if "slots" in data.skills:
+			var on := hot==("locate" if key=="place" else "status")
+			strip(Rect2(1048,y-16,308,32),Color("153751") if on else CARD,6,MINT if on else RULE)
+			arrow(Vector2(1338,y),MINT,false)
 		var text := "미채택"
+		if key=="loan" and "slots" in data.skills and "언제" in task.question: text="반납 예정일 확인 필요"
 		if data[key]!="":
 			text = Catalog.location(data[key]) if key=="place" else collection.circulation(data[key])
 		label("위치" if key=="place" else "대출",1058,y,SMALL,SKY,bold)
