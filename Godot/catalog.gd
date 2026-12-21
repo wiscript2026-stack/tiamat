@@ -76,13 +76,23 @@ static func topics(area: Dictionary) -> String:
 static func stack(id: String) -> String:
 	return id.get_slice(".",0)
 
-static func location(id: String) -> String:
+static func on_floor(id: String, floor_index: int) -> bool:
+	var shelf := stack(id)
+	for area in FLOORS[floor_index].rooms:
+		if shelf in area.shelves: return true
+	return false
+
+static func room_label(id: String) -> String:
 	var shelf := stack(id)
 	for f in FLOORS.size():
 		for area in FLOORS[f].rooms:
 			if shelf in area.shelves:
-				return "%d층 %s %s 서가" % [f+1,area.title,shelf]
+				return "%d층 %s" % [f+1,area.title]
 	return ""
+
+static func location(id: String) -> String:
+	var room := room_label(id)
+	return "%s %s 서가" % [room,stack(id)] if room!="" else ""
 
 static func status(shelf: String) -> String:
 	var b := book(shelf)

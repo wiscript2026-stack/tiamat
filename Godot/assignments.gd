@@ -38,12 +38,12 @@ var collection := Collection.new()
 var arrivals := []
 const STAFF_PRACTICE := {"sort":"pickup","join":"issues","group":"monthly"}
 var preferred_staff := []
-const REFILL_MS := 5000
+const Days := preload("res://operating_days.gd")
+var days := Days.new()
 const OUTCOMES := ["resolved","departed","timed_out"]
 # Retain one compact outcome and award per past ID, not its passages or draft.
 var history := {}
 var carried_tenths := 0
-var refill_ms := REFILL_MS
 var receipt := {}
 var active := 0
 var more := false
@@ -60,10 +60,14 @@ var sent_count := 0
 var total_response_ms := 0
 var warning_count := 0
 
-# New runs own their entire inventory and six inquiries. Saved games never
+# New runs own their entire inventory and opening day. Saved games never
 # call build(), even when their checkpoint is still in the opening sequence.
 func new_run(prior, seed_value: int) -> void:
-	var order := Rotation.new().build(collection,prior.tasks,prior.issued(),seed_value,prior.collection.shelves)
+	days.guided=true
+	lab.day=days.stage()
+	var rng := RandomNumberGenerator.new()
+	rng.seed=seed_value
+	var order := Rotation.new(days.stage()).build(collection,prior.tasks,prior.issued(),seed_value,prior.collection.shelves,days.draw(rng))
 	tasks=order.tasks
 	arrivals=order.arrivals
 
@@ -72,9 +76,15 @@ func rotating() -> bool:
 
 func issued() -> int:
 	if not rotating(): return tasks.size() if reading_open else LOOKUPS if more else 1
-	var closed := done.size()+departed.size()+timed_out.size()
+	var closed := closed_count()
 	var total := 0
 	for i in mini(closed+1,arrivals.size()): total+=arrivals[i]
+	# A later arrival can be selected before earlier ones. Hold the summary
+	# itself (and its suffix) until the first reading actually ends.
+	if days.stage()==3:
+		var title := tasks.find_custom(func(t): return t.get("kind")==2)
+		if not is_closed(title):
+			total=mini(total,tasks.find_custom(func(t): return t.get("kind")==3))
 	return total
 
 # TIAMAT events can read these totals from the saved mission IDs. Derive them
@@ -89,14 +99,23 @@ func patron_totals() -> Dictionary:
 			totals["resolved" if i in done else "departed" if i in departed else "timed_out"]-=1
 	return totals
 
-func exhausted() -> bool:
-	return done.size()+departed.size()+timed_out.size()==tasks.size()
+func closed_count() -> int:
+	return done.size()+departed.size()+timed_out.size()
 
-func advance_arrivals(ms: int) -> bool:
+func exhausted() -> bool:
+	return closed_count()==tasks.size()
+
+func clock() -> String:
+	return days.clock(closed_count(),tasks.size())
+
+func next_day() -> bool:
 	if not exhausted(): return false
-	refill_ms=maxi(0,refill_ms-maxi(ms,0))
-	if refill_ms>0: return false
-	var order := Rotation.new().refill(collection,tasks,history.size()+tasks.size(),not rotating(),preferred_staff)
+	for key in lab.plan:
+		if key in STAFF_PRACTICE: preferred_staff.append(STAFF_PRACTICE[key])
+	lab.deploy_plan(balance_tenths())
+	var count := days.advance(tasks.size())
+	lab.open_day(days.stage())
+	var order := Rotation.new(days.stage()).refill(collection,tasks,history.size()+tasks.size(),not rotating(),preferred_staff,count,days.today)
 	carried_tenths=earned_tenths()
 	for i in tasks.size():
 		var id: String=tasks[i].id
@@ -114,7 +133,6 @@ func advance_arrivals(ms: int) -> bool:
 	done.clear()
 	departed.clear()
 	timed_out.clear()
-	refill_ms=REFILL_MS
 	return true
 
 func is_closed(index: int) -> bool:
@@ -128,10 +146,11 @@ func earned_tenths() -> int:
 func balance_tenths() -> int:
 	return earned_tenths()-lab.spent()
 
+func available_tenths() -> int:
+	return balance_tenths()-lab.reserved_cost()
+
 func train(key: String) -> bool:
-	if not lab.purchase(key,balance_tenths()): return false
-	if key in STAFF_PRACTICE: preferred_staff.append(STAFF_PRACTICE[key])
-	return true
+	return exhausted() and lab.reserve(key,balance_tenths())
 
 func reanalyze() -> bool:
 	if not is_reading() or is_closed(active) or not lab.can_extract(note()): return false
@@ -157,10 +176,10 @@ func _settle(data: Dictionary, solved: bool) -> void:
 	else:
 		# Only the best single qualifying, already sent answer earns 25% pro rata.
 		awards_tenths[task.id]=roundi(maximum*data.best_verified/400.0)
-	# A result can stay on screen while the next group arrives.
+	# Keep the last receipt until the player returns to the console.
 	receipt={"task":task,"reward":reward_tenths(),"solved":solved,"requests":data.requests}
 	if task.has("staff"): lab.record_report(task.id,data.best_verified>0)
-	lab.settle(task.id,data,active in timed_out,history.size()+done.size()+departed.size()+timed_out.size())
+	lab.settle(task.id,data,active in timed_out,history.size()+closed_count(),task.get("kind",1))
 	if lab.staff_ids.is_empty() and pending().any(func(t): return t.has("staff")) and not lab.authorized:
 		lab.authorized=true
 		lab.events.post("staff")
@@ -301,7 +320,8 @@ func _lookup(task: Dictionary, data: Dictionary) -> Dictionary:
 func store(cfg: ConfigFile) -> void:
 	lab.store(cfg)
 	if rotating():
-		cfg.set_value("run","version",1)
+		cfg.set_value("run","version",3 if days.guided else 2)
+		days.store(cfg)
 		cfg.set_value("run","history",history.duplicate(true))
 		cfg.set_value("run","shelves",collection.snapshot())
 		cfg.set_value("run","tasks",tasks.duplicate(true))
@@ -314,7 +334,6 @@ func store(cfg: ConfigFile) -> void:
 	cfg.set_value("tiamat","total_response_ms",total_response_ms)
 	cfg.set_value("tiamat","warning_count",warning_count)
 	cfg.set_value("tiamat","parameter_awards_tenths",awards_tenths.duplicate())
-	cfg.set_value("library","refill_ms",refill_ms)
 	cfg.set_value("library","active",active)
 	cfg.set_value("library","more",more)
 	cfg.set_value("library","reading_open",reading_open)
@@ -330,7 +349,7 @@ func _counter(cfg: ConfigFile, key: String) -> int:
 
 func _restore_order(cfg: ConfigFile) -> bool:
 	var past = cfg.get_value("run","history",{})
-	if not past is Dictionary or past.size()%Rotation.SIZE!=0: return false
+	if not past is Dictionary or not days.restore(cfg,past.size()): return false
 	var credit := 0
 	for i in past.size():
 		var row = past.get("Q-%03d" % (i+1))
@@ -341,7 +360,8 @@ func _restore_order(cfg: ConfigFile) -> bool:
 	var groups = cfg.get_value("run","arrivals",[])
 	var rows = cfg.get_value("run","shelves",{})
 	if not rows is Dictionary or not collection.restore(rows): return false
-	if not saved is Array or not groups is Array or saved.size()!=Rotation.SIZE or groups.size()!=saved.size(): return false
+	if not saved is Array or not groups is Array or saved.size() not in Days.LOADS or groups.size()!=saved.size(): return false
+	if cfg.get_value("run","version")==1 and saved.size()!=Days.LEGACY_COUNT: return false
 	var total := 0
 	var tiers := []
 	for i in saved.size():
@@ -363,14 +383,18 @@ func _restore_order(cfg: ConfigFile) -> bool:
 			for key in t.next_staff:
 				if key not in Staff.KINDS: return false
 			if t.get("previous_staff","")!="" and t.previous_staff not in Staff.KINDS: return false
-			var original := Staff.build(t.staff,t.target,collection,t.case_seed)
+			if t.has("date") and t.date!=days.today: return false
+			var original := Staff.build(t.staff,t.target,collection,t.case_seed,t.get("date",""))
 			for field in original:
 				if original[field]!=t.get(field): return false
 		if not groups[i] is int or groups[i]<0: return false
 		total+=groups[i]
-		if total<=i or total>mini(Rotation.SIZE,i+Rotation.QUEUE_LIMIT): return false
+		if total<=i or total>mini(saved.size(),i+Rotation.QUEUE_LIMIT): return false
 	# Saved 0.8 schedules may contain only three question types.
-	if groups[0]!=1 or not Rotation.valid(tiers,3): return false
+	if groups[0]!=1 or not days.valid_schedule(saved.size()): return false
+	if days.stage() in range(1,Rotation.Opening.LAST+1):
+		if not Rotation.Opening.valid(days.stage(),saved,collection): return false
+	elif not Rotation.valid(tiers,3): return false
 	history=past.duplicate(true)
 	carried_tenths=credit
 	tasks=saved
@@ -379,15 +403,15 @@ func _restore_order(cfg: ConfigFile) -> bool:
 
 func restore(cfg: ConfigFile) -> void:
 	lab=Research.new()
+	days=Days.new()
 	receipt={}
 	history={}
 	preferred_staff=[]
 	carried_tenths=0
-	refill_ms=REFILL_MS
 	tasks=TASKS
 	arrivals=[]
 	collection=Collection.new()
-	if cfg.has_section("run") and (cfg.get_value("run","version",0)!=1 or not _restore_order(cfg)):
+	if cfg.has_section("run") and (cfg.get_value("run","version",0) not in [1,2,3] or not _restore_order(cfg)):
 		push_error("Invalid library snapshot")
 		collection=Collection.new()
 		return
@@ -430,12 +454,14 @@ func restore(cfg: ConfigFile) -> void:
 			var amount = awards.get(tasks[i].id)
 			if amount is int and amount>=0 and amount<=_maximum_tenths(tasks[i]):
 				awards_tenths[tasks[i].id]=amount
-	var wait_ms = cfg.get_value("library","refill_ms",REFILL_MS)
-	if exhausted() and wait_ms is int: refill_ms=clampi(wait_ms,0,REFILL_MS)
 	var closed_ids := history.keys()
 	for i in tasks.size():
 		if is_closed(i): closed_ids.append(tasks[i].id)
-	lab.restore(cfg,earned_tenths(),closed_ids)
+	lab.day=days.stage()
+	lab.restore(cfg,earned_tenths(),closed_ids,tasks)
+	if exhausted():
+		for key in Research._list(cfg,"plan",Research.TREE+Research.SQL+Research.PROFILE):
+			train(key)
 	var preferences = cfg.get_value("run","preferred_staff",[])
 	if preferences is Array:
 		for kind in preferences:

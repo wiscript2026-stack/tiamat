@@ -15,9 +15,10 @@ const PRACTICE := false
 const CHECKPOINT_MS := 5_000
 var ticks: Callable = Time.get_ticks_msec
 var last_tick_ms := 0
-var arrival_tick_ms := -1
 var checkpoint_ms := 0
 var warning: ResponseWarning
+const Interests := preload("res://research_interests.gd")
+var interests: Interests
 var audio := preload("res://sound.gd").new()
 var settings := {"music":24, "effects":55, "muted":false, "motion":true, "fullscreen":false}
 var progress := ""
@@ -57,7 +58,6 @@ func restore(path: String) -> void:
 	if where in ["core","library","reading","staff"] and not Dialogue.complete(route): return
 	jobs = Assignments.new()
 	jobs.restore(cfg)
-	arrival_tick_ms=-1
 	if where in ["core","library","reading","staff"]:
 		if not jobs.notes.has(jobs.current().id) or (where=="reading" and not jobs.is_reading()) or (where=="staff")!=jobs.is_staff(): where="core"
 	progress = where
@@ -80,26 +80,6 @@ func _notification(what: int) -> void:
 
 func _process(_delta: float) -> void:
 	_sync_response()
-	_sync_arrivals()
-
-func _sync_arrivals() -> void:
-	if not jobs.exhausted():
-		arrival_tick_ms=-1
-		return
-	if room not in ["core","event","library","reading","staff","timeout"]: return
-	var now: int=ticks.call()
-	var ms := now-arrival_tick_ms if arrival_tick_ms>=0 else 0
-	arrival_tick_ms=now
-	if jobs.advance_arrivals(ms):
-		arrival_tick_ms=-1
-		save()
-		if room=="core":
-			page.missions.refresh_queue()
-			audio.play("receive")
-		elif room=="library":
-			page.reply.queue_redraw()
-		elif room in ["reading","staff","timeout"]:
-			page.queue_redraw()
 
 # Use a monotonic clock. Check input too so a send arriving after the deadline
 # cannot beat the next frame. Entering the console suspends the active note.
@@ -124,7 +104,6 @@ func send_reply() -> Dictionary:
 	warning.hide()
 	if result.ended:
 		progress="core"
-		_sync_arrivals()
 	return result
 
 func set_fullscreen(enabled: bool) -> void:
@@ -150,15 +129,24 @@ func start_new() -> void:
 	answers=""
 	go("boot")
 
+func show_interests(key := "") -> void:
+	if interests==null:
+		interests=Interests.new()
+		page.add_child(interests)
+		interests.start(self)
+		if room in ["library","reading","staff"]: page.move_child(warning,-1)
+	interests.open(key)
+
 func return_to_queue() -> void:
 	go("core")
-	page.missions.show_queue()
+	if not jobs.exhausted(): page.missions.show_queue()
 
 func go(next: String) -> void:
 	if is_instance_valid(page):
 		remove_child(page)
 		page.queue_free()
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+	interests=null
 	room = next
 	match room:
 		"title": page = Title.new()
@@ -176,7 +164,6 @@ func go(next: String) -> void:
 	audio.update(settings,room)
 	add_child(page)
 	page.start(self)
-	_sync_arrivals()
 	if room in ["talk","event","core","library","reading","staff"]: audio.play("open")
 	if settings.motion and not testing:
 		page.modulate.a = 0
@@ -190,6 +177,9 @@ func go(next: String) -> void:
 func _input(e: InputEvent) -> void:
 	if not is_instance_valid(page): return
 	if _sync_response(): return
+	if interests and interests.visible:
+		interests.handle(e)
+		return
 	if e is InputEventKey and e.pressed:
 		var focus := get_viewport().gui_get_focus_owner()
 		if (focus is LineEdit or focus is TextEdit) and e.keycode!=KEY_ESCAPE:

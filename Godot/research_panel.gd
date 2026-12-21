@@ -4,6 +4,7 @@ const Lab := preload("res://research.gd")
 const ENTRY := Rect2(1138,47,116,46)
 const BOX := Rect2(138,64,1324,772)
 const CLOSE := Rect2(1374,92,48,48)
+const BOOKMARK := Rect2(1362,177,46,44)
 const HELP := Rect2(1310,92,48,48)
 const GUIDE := Rect2(884,150,498,310)
 const ACTION := Rect2(968,663,440,58)
@@ -45,6 +46,7 @@ var confirm := false
 var help_open := false
 var preview := preload("res://research_preview.gd").new()
 var feedback := ""
+var seen := []
 
 func start(controller) -> void:
 	super.start(controller)
@@ -55,6 +57,8 @@ func start(controller) -> void:
 
 func _select(key: String) -> void:
 	selected=key
+	for id in lab.newly_open:
+		if (id in Lab.SQL)==(key in Lab.SQL) and id not in seen: seen.append(id)
 	preview.prepare(key)
 	feedback=""
 
@@ -66,6 +70,11 @@ func back() -> bool:
 	else:
 		opened=false
 		preview.clear()
+		if not seen.is_empty():
+			for id in seen: lab.newly_open.erase(id)
+			seen.clear()
+			game.save()
+		game.page.daily.queue_redraw()
 	preview.visible=opened
 	hot=""
 	hover(false)
@@ -77,11 +86,13 @@ func _active(key: String) -> bool:
 	return key in lab.owned or lab.profile==key
 
 func _locked(key: String) -> bool:
-	if key in Lab.PROFILE: return not lab.offered or (lab.profile!="" and lab.profile!=key)
-	return not lab.missing(key).is_empty()
+	if lab.gate(key)!="": return true
+	if key in Lab.PROFILE:
+		return not lab.offered or (lab.profile!="" and lab.profile!=key) or lab.plan.any(func(k): return k in Lab.PROFILE and k!=key)
+	return not lab.missing(key,lab.plan).is_empty()
 
 func _can_buy() -> bool:
-	return lab.available(selected,game.jobs.balance_tenths())
+	return game.jobs.exhausted() and (selected in lab.plan or lab.available(selected,game.jobs.available_tenths(),lab.plan))
 
 func _hit(p: Vector2) -> String:
 	if not opened:
@@ -95,7 +106,10 @@ func _hit(p: Vector2) -> String:
 	if help_open: return "close" if not GUIDE.has_point(p) else ""
 	if CLOSE.has_point(p) or not BOX.has_point(p): return "close"
 	if HELP.has_point(p): return "help"
-	if lab.sql_open() and BRANCH.has_point(p): return "branch"
+	if lab.bookmarkable(selected) and BOOKMARK.has_point(p): return "bookmark"
+	if BRANCH.has_point(p):
+		if lab.sql_visible(): return "branch"
+		if "sql" in lab.interests: return "pending_sql"
 	var keys := Lab.SQL if selected in Lab.SQL else KEYS
 	var centers := SQL_CENTERS if selected in Lab.SQL else CENTERS
 	for i in keys.size():
@@ -108,15 +122,30 @@ func _hit(p: Vector2) -> String:
 func _act(key: String, double := false) -> void:
 	match key:
 		"open":
+			if not game.jobs.exhausted():
+				game.show_interests()
+				return
 			opened=true
+			var options := KEYS+Lab.SQL if lab.sql_visible() else KEYS
 			var first := "index"
-			for candidate in KEYS:
-				if lab.available(candidate,game.jobs.balance_tenths()):
+			for candidate in options:
+				if lab.available(candidate,game.jobs.available_tenths(),lab.plan):
+					first=candidate
+					break
+			for candidate in lab.interests:
+				if candidate in options and candidate not in lab.plan:
 					first=candidate
 					break
 			_select(first)
+		"bookmark":
+			if not lab.bookmarkable(selected): return
+			lab.bookmark(selected)
+			if selected=="index": preview.prepare(selected)
+			game.save()
+			feedback="관심 연구에 등록했습니다." if selected in lab.interests else "관심 등록을 해제했습니다."
+		"pending_sql": game.show_interests("sql")
 		"branch":
-			if lab.sql_open(): _select("index" if selected in Lab.SQL else "sql")
+			if lab.sql_visible(): _select("index" if selected in Lab.SQL else "sql")
 		"close","cancel":
 			back()
 			return
@@ -129,15 +158,17 @@ func _act(key: String, double := false) -> void:
 			if not confirm: return
 			confirm=false
 			preview.show()
-			if game.jobs.train(selected):
+			var removing := selected in lab.plan
+			if removing: lab.cancel(selected)
+			if removing or game.jobs.train(selected):
 				game.save()
-				feedback="저장하지 못했습니다. 저장 경로를 확인하세요." if game.save_error else "새로 시작하는 문의부터 적용됩니다."
+				feedback="저장하지 못했습니다. 저장 경로를 확인하세요." if game.save_error else "예약을 취소했습니다." if removing else "예약했습니다. 내일 개관할 때 적용됩니다."
 				game.audio.play("receive")
 				hot=""
 				queue_redraw()
 				return
 		_:
-			if key not in KEYS and not (lab.sql_open() and key in Lab.SQL): return
+			if key not in KEYS and not (lab.sql_visible() and key in Lab.SQL): return
 			_select(key)
 			if double and _can_buy(): confirm=true
 	preview.visible=opened and not confirm and not help_open
@@ -146,7 +177,7 @@ func _act(key: String, double := false) -> void:
 	queue_redraw()
 
 func _navigate(code: Key) -> void:
-	if code==KEY_D and lab.sql_open():
+	if code==KEY_D and lab.sql_visible():
 		_act("branch")
 		return
 	if selected in Lab.SQL:
@@ -200,30 +231,40 @@ func input_event(e: InputEvent) -> bool:
 			match e.keycode:
 				KEY_F1: _act("help")
 				KEY_SPACE: _act("demo")
+				KEY_B: _act("bookmark")
 				KEY_ENTER,KEY_KP_ENTER: _act("buy")
 				_: _navigate(e.keycode)
 	return opened
 
 func _caption() -> String:
 	if _active(selected): return "적용 완료"
+	if selected in lab.plan: return "예약 취소"
+	if lab.gate(selected)!="": return lab.gate(selected)
 	if selected in Lab.PROFILE:
 		if lab.profile!="": return "‘%s’ 선택 완료" % Lab.NAMES[lab.profile]
-		return "설정 선택  ·  예산 차감 없음" if lab.offered else "TIAMAT 승인 대기 중"
-	if _locked(selected): return " · ".join(lab.missing(selected).map(func(k): return Lab.NAMES[k]))+" 연구 필요"
+		if lab.offered and _locked(selected): return "다른 설정 예약 중"
+		return "설정 예약  ·  예산 차감 없음" if lab.offered else "TIAMAT 승인 대기 중"
+	if _locked(selected): return " · ".join(lab.missing(selected,lab.plan).map(func(k): return Lab.NAMES[k]))+" 연구 필요"
 	var cost: int=Lab.COST[selected]
-	var left: int=game.jobs.balance_tenths()-cost
+	var left: int=game.jobs.available_tenths()-cost
 	if left<0: return "예산이 %.1f P 부족합니다" % (-left/10.0)
-	return "연구 진행    ·    %d P" % (cost/10)
+	return "연구 예약    ·    %d P" % (cost/10)
 
 func _draw() -> void:
 	var c := WHITE if hot=="open" else MINT
 	strip(ENTRY,Color("113751") if hot=="open" else Color("092441e8"),12,Color(c,.64))
 	var p := Vector2(1168,70)
-	for i in 3:
-		var v := p+Vector2.UP.rotated(i*TAU/3)*10
-		draw_line(p,v,c,1.6,true)
-		draw_circle(v,3,c,true,-1,true)
-	draw_circle(p,3,c)
+	if game.jobs.exhausted():
+		for i in 3:
+			var v := p+Vector2.UP.rotated(i*TAU/3)*10
+			draw_line(p,v,c,1.6,true)
+			draw_circle(v,3,c,true,-1,true)
+		draw_circle(p,3,c)
+	else:
+		padlock(p,SKY,.85)
+		if hot=="open":
+			strip(Rect2(1100,104,225,41),Color("102b49"),9,LINE)
+			label("폐관 후 연구 가능  ·  관심 등록",1100,124,15,WHITE,bold,HORIZONTAL_ALIGNMENT_CENTER,225)
 	label("연구",1190,70,17,c,bold)
 	label("R",1231,69,14,SKY,mono)
 	if not opened: return
@@ -236,13 +277,20 @@ func _draw() -> void:
 	mark(Vector2(203,116),.79,MINT)
 	label("모델 연구",239,115,25,WHITE,bold)
 	label("TM-0000",376,116,17,SKY,mono)
-	if lab.sql_open():
+	if lab.sql_visible():
 		strip(BRANCH,Color("13435a") if hot=="branch" else Color("0c3046"),10,MINT if hot=="branch" else LINE)
 		label("‹  기본 연구로 돌아가기" if selected in Lab.SQL else "데이터베이스 질의  ›",594,116,17,MINT,bold)
 		keycap("D","",849,116,SKY)
+		if lab.interests.any(func(k): return (k in Lab.SQL)!=(selected in Lab.SQL)):
+			bookmark_icon(Vector2(900,94),GOLD,true)
+	elif "sql" in lab.interests:
+		strip(BRANCH,Color("132d48"),10,GOLD if hot=="pending_sql" else LINE)
+		bookmark_icon(Vector2(601,116),GOLD,true)
+		label("기초 SQL   ·   사서 의뢰 2건 필요",623,115,16,SKY,bold)
+		padlock(Vector2(873,116),SKY,.8)
 	budget_icon(Vector2(1043,116),MINT)
-	label("파라미터 예산",1068,115,BODY,SKY)
-	label("%.1f P" % (game.jobs.balance_tenths()/10.0),1173,115,20,MINT,mono,HORIZONTAL_ALIGNMENT_RIGHT,105)
+	label("사용 가능 예산",1068,115,BODY,SKY)
+	label("%.1f P" % (game.jobs.available_tenths()/10.0),1173,115,20,MINT,mono,HORIZONTAL_ALIGNMENT_RIGHT,105)
 	var help_color := MINT if hot=="help" or help_open else SKY
 	draw_circle(HELP.get_center(),14,help_color,false,1.7,true)
 	label("?",HELP.position.x,115,18,help_color,bold,HORIZONTAL_ALIGNMENT_CENTER,48)
@@ -254,7 +302,8 @@ func _draw() -> void:
 	keycap("← ↑ ↓ →","이동",304,793,SKY)
 	keycap("Enter","연구 확인",449,793,SKY)
 	label("아이콘을 더블클릭하면 확인창이 열립니다.",618,793,SMALL,SKY)
-	label("진행 중인 문의는 시작 당시의 모델을 사용합니다.",964,793,SMALL,SKY,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,444)
+	keycap("B","관심 등록 / 해제",979,793,SKY)
+	label("내일 개관 시 적용",1200,793,SMALL,MINT,bold,HORIZONTAL_ALIGNMENT_RIGHT,208)
 	if help_open: _guide()
 	if confirm: _prompt()
 
@@ -279,7 +328,7 @@ func _tree() -> void:
 	label("TM-0000",174,523,16,SKY,mono,HORIZONTAL_ALIGNMENT_CENTER,106)
 	for row in 3:
 		var p: Vector2=CENTERS[2*row]
-		var active: bool=Lab.TREE[2*row] in lab.owned
+		var active: bool=Lab.TREE[2*row] in lab.owned+lab.plan
 		var line := MINT if active else Color("497da0")
 		stroke([Vector2(303,462),Vector2(303,p.y),p-Vector2(50,0)],Color("5b9eb4"),2)
 		draw_circle(Vector2(303,p.y),4,MINT if active else SKY,true,-1,true)
@@ -289,13 +338,13 @@ func _tree() -> void:
 	# The company grants one independent choice, never a prerequisite for a paid path.
 	draw_dashed_line(Vector2(818,416),Vector2(818,530),Color(GOLD,.6),1.5,5)
 	strip(Rect2(759,449,118,34),Color("302d37"),17,Color(GOLD,.56))
-	label("선택 완료" if lab.profile!="" else "하나 선택" if lab.offered else "승인 대기",759,465,14,GOLD,bold,HORIZONTAL_ALIGNMENT_CENTER,118)
+	label("선택 완료" if lab.profile!="" else "예약 완료" if lab.plan.any(func(k): return k in Lab.PROFILE) else "하나 선택" if lab.offered else "승인 대기",759,465,14,GOLD,bold,HORIZONTAL_ALIGNMENT_CENTER,118)
 	for i in KEYS.size(): _tile(KEYS[i],CENTERS[i])
 
 func _sql_tree() -> void:
 	draw_line(Vector2(930,196),Vector2(930,719),LINE)
 	label("데이터베이스 질의",693,199,17,MINT,bold,HORIZONTAL_ALIGNMENT_CENTER,205)
-	var ink := MINT if "sql" in lab.owned else LINE
+	var ink := MINT if "sql" in lab.owned+lab.plan else LINE
 	for i in [1,2]:
 		var node: Vector2=SQL_CENTERS[i]
 		stroke([Vector2(233,450),Vector2(193,450),Vector2(193,node.y),node-Vector2(50,0)],ink)
@@ -304,7 +353,7 @@ func _sql_tree() -> void:
 		var node: Vector2=SQL_CENTERS[i]
 		stroke([Vector2(333,450),Vector2(414,450),Vector2(414,node.y),node-Vector2(50,0)],ink)
 		arrow(node-Vector2(75,0),ink)
-		var joined := MINT if Lab.SQL[i] in lab.owned else LINE
+		var joined := MINT if Lab.SQL[i] in lab.owned+lab.plan else LINE
 		stroke([node+Vector2(50,0),Vector2(670,node.y),Vector2(670,450)],joined)
 	draw_line(Vector2(670,450),Vector2(748,450),MINT if not _locked("complex") else LINE,2)
 	draw_circle(Vector2(670,450),5,MINT if not _locked("complex") else SKY)
@@ -338,6 +387,12 @@ func _tile(key: String, p: Vector2) -> void:
 	var center := p if hyper or active else p-Vector2(0,6)
 	if locked: padlock(center,ink,1.56)
 	else: _symbol(key,center,ink)
+	if key in lab.interests: bookmark_icon(p+Vector2(-38,-37),GOLD,true)
+	if key in lab.plan:
+		strip(Rect2(p.x+8,p.y-54,46,24),Color("acd5ff"),8)
+		label("예약",p.x+8,p.y-43,14,INK,bold,HORIZONTAL_ALIGNMENT_CENTER,46)
+	elif key in lab.newly_open and not locked:
+		draw_circle(p+Vector2(39,-38),5,GOLD,true,-1,true)
 	if active:
 		var check := p+Vector2(40,-37)
 		draw_circle(check,12,tint,true,-1,true)
@@ -418,6 +473,10 @@ func _detail() -> void:
 	var hyper := selected in Lab.PROFILE
 	var tint := GOLD if hyper else MINT
 	label(item[0],968,204,16,tint,mono)
+	if lab.bookmarkable(selected):
+		var marked := selected in lab.interests
+		strip(BOOKMARK,Color("1a3750"),10,GOLD if marked or hot=="bookmark" else LINE)
+		bookmark_icon(BOOKMARK.get_center(),GOLD if marked or hot=="bookmark" else SKY,marked)
 	label(Lab.NAMES[selected],968,247,27,WHITE,bold)
 	strip(Rect2(1296,230,112,35),Color(tint,.08),8,Color(tint,.28))
 	label(item[1],1296,247,15,tint,bold,HORIZONTAL_ALIGNMENT_CENTER,112)
@@ -428,6 +487,14 @@ func _detail() -> void:
 	label("연구 후 미리보기",1028,585,18,tint,bold)
 	keycap("Space","",1321,586,tint)
 	var info := feedback
+	if hot=="bookmark": info="관심 해제" if selected in lab.interests else "관심 연구로 등록"
+	if info=="" and selected in lab.plan: info="내일 개관할 때 적용됩니다."
+	if info=="" and lab.gate(selected)!="":
+		if selected=="sql": info="유효한 근거를 제출한 의뢰  %d / 2" % lab.verified_reports.size()
+		elif selected in Lab.PROFILE: info="도서 열람을 처음 마치면 TIAMAT이 설정을 승인합니다."
+		elif selected in ["verify","decode"]: info="두 권 추천을 마치면 열려요. 선행 연구도 필요합니다."
+		elif selected in ["nli","rag"]: info="도서 열람을 처음 마치면 연구할 수 있습니다."
+		elif selected in Lab.SQL: info="기초 SQL 적용 후에는 수기로 의뢰를 마쳐도 됩니다."
 	if info=="" and hyper: info="시범 운영 기간에는 한 가지 설정만 선택할 수 있습니다."
 	if info=="" and _locked(selected): info="선행 연구를 마치면 %d P로 연구할 수 있습니다." % (Lab.COST[selected]/10)
 	if info!="": label(info,968,638,14,tint)
@@ -443,7 +510,7 @@ func _guide() -> void:
 	budget_icon(Vector2(922,189),MINT)
 	label("파라미터 예산  ·  P",949,189,18,MINT,bold)
 	label("파라미터는 모델이 학습하며 조정하는 값입니다.",912,226,16,WHITE)
-	label("임무에서 얻은 예산으로 사각형 연구를 진행하세요.",912,253,16,WHITE)
+	label("사각형을 예약하면 다음 날 개관할 때 예산을 씁니다.",912,253,16,WHITE)
 	draw_line(Vector2(912,281),Vector2(1354,281),LINE)
 	var hex := PackedVector2Array()
 	for i in 7: hex.append(Vector2(922,316)+Vector2.UP.rotated(TAU*i/6)*12)
@@ -461,17 +528,27 @@ func _prompt() -> void:
 	strip(PROMPT,Color("0c223e"),18,Color("5594b8"))
 	var hyper := selected in Lab.PROFILE
 	var tint := GOLD if hyper else MINT
-	label("연구를 진행하시겠습니까?",563,339,24,WHITE,bold)
+	var removing := selected in lab.plan
+	label("예약을 취소하시겠습니까?" if removing else "연구를 예약하시겠습니까?",563,339,24,WHITE,bold)
 	_symbol(selected,Vector2(596,416),tint)
 	label(Lab.NAMES[selected],646,399,20,tint,bold)
-	var tip := "예산 차감 없음  ·  선택 후에는 변경할 수 없습니다."
+	var tip := "예산 차감 없음  ·  내일 개관 전까지 변경 가능"
+	var detail := "예약한 연구는 내일 개관할 때 적용됩니다."
 	if not hyper:
-		var balance: int=game.jobs.balance_tenths()
+		var balance: int=game.jobs.available_tenths()
 		var cost: int=Lab.COST[selected]
-		tip="%d P 차감    ·    %.1f P  →  %.1f P" % [cost/10,balance/10.0,(balance-cost)/10.0]
+		tip="%d P 예약    ·    %.1f P  →  %.1f P" % [cost/10,balance/10.0,(balance-cost)/10.0]
+	if removing:
+		var removed := lab.cancellation(selected)
+		var refund := 0
+		for key in removed: refund+=Lab.COST.get(key,0)
+		tip="다른 설정을 선택할 수 있습니다." if hyper else "사용 가능 예산이 %d P 늘어납니다." % (refund/10)
+		detail="오늘 밤 다시 예약할 수 있습니다."
+		if removed.size()>1:
+			detail="함께 취소  ·  "+", ".join(removed.slice(1).map(func(k): return Lab.NAMES[k]))
 	label(tip,646,435,16,WHITE)
-	label("확인하면 새로 시작하는 문의부터 적용됩니다.",563,479,15,SKY)
+	label(detail,563,479,13 if detail.length()>36 else 15,SKY)
 	strip(CANCEL,Color("183858"),10,WHITE if hot=="cancel" else LINE)
-	label("취소",563,542,17,WHITE,bold,HORIZONTAL_ALIGNMENT_CENTER,178)
+	label("돌아가기",563,542,17,WHITE,bold,HORIZONTAL_ALIGNMENT_CENTER,178)
 	strip(APPROVE,WHITE if hot=="approve" else tint,10)
 	label("확인",757,542,17,INK,bold,HORIZONTAL_ALIGNMENT_CENTER,280)

@@ -18,6 +18,7 @@ var model := Node3D.new()
 var sky: ShaderMaterial
 var stars := ShaderMaterial.new()
 var missions := preload("res://missions.gd").new()
+var daily := preload("res://daily_console.gd").new()
 var research := preload("res://research_panel.gd").new()
 
 func start(controller) -> void:
@@ -51,6 +52,9 @@ func start(controller) -> void:
 	_animate()
 	add_child(missions)
 	missions.start(controller)
+	missions.visible=not game.jobs.exhausted()
+	add_child(daily)
+	daily.start(controller)
 	add_child(research)
 	research.start(controller)
 
@@ -122,10 +126,14 @@ func _network() -> void:
 	_mesh(specks.commit(),stars)
 
 func handle(e: InputEvent) -> void:
+	if daily.reviewing:
+		daily.handle(e)
+		return
 	if missions.panel!=missions.Stage.INTRO:
 		if not research.opened and _contact_input(e): return
 		if research.input_event(e): return
-	missions.handle(e)
+	if game.jobs.exhausted(): daily.handle(e)
+	else: missions.handle(e)
 
 func _contact_input(e: InputEvent) -> bool:
 	if game.jobs.lab.events.pending.is_empty(): return false
@@ -158,10 +166,11 @@ func back() -> bool:
 		contact_hot=""
 		hover(false)
 		return true
-	return research.back() or missions.back()
+	return daily.back() or research.back() or missions.back()
 
 func _process(delta: float) -> void:
-	research.visible=missions.panel!=missions.Stage.INTRO
+	daily.visible=missions.panel!=missions.Stage.INTRO
+	research.visible=daily.visible and not daily.reviewing
 	if game.settings.motion: elapsed += delta
 	_animate()
 	queue_redraw()

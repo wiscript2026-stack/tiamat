@@ -6,8 +6,16 @@ const KINDS := ["pickup","issues","monthly"]
 const ACTIVITIES := ["신규","연장","관내"]
 const CAUSES := ["연장 반영","취소 포함","관내 포함","같은 기준"]
 const CUTOFF := "09:30"
-const TODAY := "2020-09-14"
-const MONTH := "2020-08"
+const Days := preload("res://operating_days.gd")
+
+static func as_of(t: Dictionary) -> String:
+	return t.get("date",Days.FIRST)
+
+static func period(t: Dictionary) -> String:
+	return Days.month(as_of(t),-1)
+
+static func _month_label(month: String) -> String:
+	return "%d월" % month.right(2).to_int()
 const ROUTES := ["다음 예약","일반 서가"]
 const SEND := ["초안 발송","수정 후 발송"]
 
@@ -24,6 +32,8 @@ static func _pickup(t: Dictionary, rng: RandomNumberGenerator) -> void:
 	t.subject="예약 서가 정리"
 	t.title="예약 서가  ·  09:30"
 	t.question="지금 아홉 시 반이에요. 예약 서가에서\n꺼낼 책과 보낼 곳을 알려 주세요.\n어느 책부터 처리하면 좋을까요?"
+	if t.has("date"):
+		t.question="오늘 오전 9시 30분 기준으로 예약 서가에서\n꺼낼 책과 보낼 곳을 알려 주세요.\n어느 책부터 처리하면 좋을까요?"
 	t.hint="수령 시각과 연장 승인을 대조하고\n대기 순서에 따라 배정하세요."
 	t.rule="09:30 전에 만료된 미수령분만 회수합니다. 승인된 연장만 반영하고, 대기가 많을수록 먼저 처리합니다. 동률이면 원래 만료가 빠른 순입니다."
 	t.thanks="이 순서대로 예약 서가를 정리할게요. 연장 여부까지 확인해 주셔서 고마워요."
@@ -56,30 +66,37 @@ static func _pickup(t: Dictionary, rng: RandomNumberGenerator) -> void:
 
 static func _issues(t: Dictionary, rng: RandomNumberGenerator) -> void:
 	t.role="사서 · 정기간행물"
-	t.subject="사라진 8월호"
+	var today := as_of(t)
+	var current := today.left(7)
+	var last := period(t)
+	var prior := Days.month(today,-2)
+	var issue := _month_label(last)+"호"
+	var older := _month_label(prior)+"호"
+	t.subject="사라진 "+issue
 	t.title="보존용 정기구독"
 	t.question="보존용 잡지 몇 호가 보이지 않아요.\n오늘 출판사에 재배송을 요청할 호만\n골라 주세요."
 	t.hint="단독 발행과 문의 가능일을 확인하고\n반송 후 입고된 호를 제외하세요."
-	t.rule="문의 가능일이 9월 14일 이전이거나 오늘인 단독 발행분만 확인합니다. 반송은 입고로 세지 않습니다. 장부가 최신이 아니면 요청을 보류하세요."
+	t.rule="문의 가능일이 "+Days.short_date(today)+" 이전이거나 오늘인 단독 발행분만 확인합니다. 반송은 입고로 세지 않습니다. 장부가 최신이 아니면 요청을 보류하세요."
 	t.thanks="보존용 구독본의 발행 일정과 납품 기록을 확인했어요. 이대로 처리할게요."
 	var variant := 0 if t.case_seed==0 else rng.randi_range(0,7)
 	var names := ["월간 바다","시민 과학","오늘의 건축"]
 	if t.case_seed!=0: Collection.shuffle(names,rng)
 	var issues := [
-		["I71",names[0],"7월호","단독","2020-08-10"],["I81",names[0],"8월호","단독","2020-09-10"],
-		["I91",names[0],"9월호","단독","2020-10-10"],["I82",names[1],"8월호","합본",null],
-		["I83",names[2],"8월호","휴간",null],["I84",names[1],"7월호","단독","2020-08-08"]]
-	var receipts := [["I71","2020-08-05","입고"],["I81","2020-09-08","반송"],
-		["I84","2020-08-03","반송"],["I84","2020-08-06","입고"]]
-	t.covered_until="2020-09-13" if variant==7 else TODAY
+		["I71",names[0],older,"단독",last+"-10"],["I81",names[0],issue,"단독",current+"-10"],
+		["I91",names[0],_month_label(current)+"호","단독",Days.month(today,1)+"-10"],["I82",names[1],issue,"합본",null],
+		["I83",names[2],issue,"휴간",null],["I84",names[1],older,"단독",last+"-08"]]
+	var receipts := [["I71",last+"-05","입고"],["I81",today if today<current+"-08" else current+"-08","반송"],
+		["I84",last+"-03","반송"],["I84",last+"-06","입고"]]
+	t.covered_until=Days.shift(today,-1) if variant==7 else today
+	if variant==7 and receipts[1][1]>t.covered_until: receipts[1][1]=t.covered_until
 	if variant in [1,2,3]:
 		issues[3][3]="단독"
-		issues[3][4]=TODAY
+		issues[3][4]=as_of(t)
 	if variant==1:
 		issues[1][3]="합본"
 		issues[1][4]=null
 		receipts.remove_at(1)
-	if variant in [3,4]: receipts.append(["I81",TODAY,"입고"])
+	if variant in [3,4]: receipts.append(["I81",as_of(t),"입고"])
 	if variant==5: receipts.remove_at(3)
 	if variant==6: receipts.remove_at(1)
 	_ledger(t,"issues","발행 예정표","issue_id magazine issue_no form claim_on","발행번호 간행물 호수 발행형태 문의가능일",issues,0,rng)
@@ -88,9 +105,10 @@ static func _issues(t: Dictionary, rng: RandomNumberGenerator) -> void:
 static func _monthly(t: Dictionary, rng: RandomNumberGenerator) -> void:
 	t.role="사서 · 운영통계"
 	t.subject="월보의 숫자가 다르다"
-	t.title="8월 대출 통계"
-	t.hint="창구별 건수와 8월 기준을 대조해\n두 보고서의 집계 항목을 고르세요."
-	t.rule="8월 기준표와 두 보고서에 필요한 활동의 확정분만 고정하세요. 보고서마다 포함할 활동을 고르고 초안에 오류가 있으면 수정을 제안하세요."
+	var label := _month_label(period(t))
+	t.title=label+" 대출 통계"
+	t.hint="창구별 건수와 "+label+" 기준을 대조해\n두 보고서의 집계 항목을 고르세요."
+	t.rule=label+" 기준표와 두 보고서에 필요한 활동의 확정분만 고정하세요. 보고서마다 포함할 활동을 고르고 초안에 오류가 있으면 수정을 제안하세요."
 	t.thanks="창구별 기록과 월보 기준을 대조했어요. 확인한 수치로 월보를 준비할게요."
 	var variant := 0 if t.case_seed==0 else rng.randi_range(0,4)
 	var quantities := [34,7,29,6,23,5,9,4,12]
@@ -103,21 +121,21 @@ static func _monthly(t: Dictionary, rng: RandomNumberGenerator) -> void:
 	var renewals := 0
 	for i in 3:
 		var branch: String=["중앙","아동","무인"][i]
-		counts.append([MONTH,branch,"신규","확정",quantities[i*2]])
-		counts.append([MONTH,branch,"연장","확정",quantities[i*2+1]])
+		counts.append([period(t),branch,"신규","확정",quantities[i*2]])
+		counts.append([period(t),branch,"연장","확정",quantities[i*2+1]])
 		t.counter+=quantities[i*2]
 		renewals+=quantities[i*2+1]
-	counts.append([MONTH,"중앙","관내","확정",quantities[6]])
-	counts.append([MONTH,"무인","신규","취소",quantities[7]])
-	counts.append(["2020-09","아동","신규","확정",quantities[8]])
+	counts.append([period(t),"중앙","관내","확정",quantities[6]])
+	counts.append([period(t),"무인","신규","취소",quantities[7]])
+	counts.append([as_of(t).left(7),"아동","신규","확정",quantities[8]])
 	var include := variant in [0,4]
 	t.draft=t.counter+(renewals if include else 0)
 	if variant==1: t.draft+=quantities[7]
 	if variant==2: t.draft+=quantities[6]
-	t.question="8월 대출대 마감표는 %d건, 월보 초안은\n%d건이에요. 두 수치의 집계 기준을\n확인하고 발송할 수치를 정해 주세요." % [t.counter,t.draft]
+	t.question=label+" 대출대 마감표는 %d건, 월보 초안은\n%d건이에요. 두 수치의 집계 기준을\n확인하고 발송할 수치를 정해 주세요." % [t.counter,t.draft]
 	_ledger(t,"counts","창구별 집계","period desk activity status qty","기준월 창구 활동 상태 건수",counts,0,rng)
 	_ledger(t,"report_rules","보고 기준","period counter monthly status","기준월 대출대 월보 대상상태",
-		[[MONTH,"신규","신규+연장" if include else "신규","확정"],["2020-07","신규","신규" if include else "신규+연장","확정"]],1,rng)
+		[[period(t),"신규","신규+연장" if include else "신규","확정"],[Days.month(as_of(t),-2),"신규","신규" if include else "신규+연장","확정"]],1,rng)
 
 static func describe(key: String,a: Array) -> String:
 	match key:
@@ -216,7 +234,7 @@ static func solution(t: Dictionary) -> Dictionary:
 	var secondary: String=t.list[1]
 	var register: Array=t.ledgers[secondary].rows
 	for i in register.size(): wanted.append(ref(secondary,i))
-	var incomplete: bool=t.staff=="issues" and t.covered_until<TODAY
+	var incomplete: bool=t.staff=="issues" and t.covered_until<as_of(t)
 	var rows: Array=t.ledgers[t.staff].rows
 	for i in rows.size():
 		var a: Array=rows[i]
@@ -233,7 +251,7 @@ static func solution(t: Dictionary) -> Dictionary:
 				elif a[4]==best[4] and a[2]==best[2]: priority.append(src)
 			if priority.is_empty(): priority.append(src)
 		else:
-			if incomplete or a[3]!="단독" or a[4]==null or a[4]>TODAY: continue
+			if incomplete or a[3]!="단독" or a[4]==null or a[4]>as_of(t): continue
 			if register.any(func(rec): return rec[0]==a[0] and rec[2]=="입고"): continue
 		wanted.append(src)
 	var action := 2 if incomplete else 1 if wanted.size()==register.size() else 0
@@ -241,7 +259,7 @@ static func solution(t: Dictionary) -> Dictionary:
 
 static func _monthly_solution(t: Dictionary) -> Dictionary:
 	var rules: Array=t.ledgers.report_rules.rows
-	var rule: Array=rules.filter(func(a): return a[0]==MONTH).front()
+	var rule: Array=rules.filter(func(a): return a[0]==period(t)).front()
 	var wanted := [ref("report_rules",rules.find(rule))]
 	var desk := Array(rule[1].split("+"))
 	var month := Array(rule[2].split("+"))
@@ -249,7 +267,7 @@ static func _monthly_solution(t: Dictionary) -> Dictionary:
 	var cancelled := 0
 	for i in rows.size():
 		var a: Array=rows[i]
-		if a[0]!=MONTH or (a[2] not in desk and a[2] not in month): continue
+		if a[0]!=period(t) or (a[2] not in desk and a[2] not in month): continue
 		if a[3]==rule[3]: wanted.append(ref("counts",i))
 		elif a[3]=="취소": cancelled+=a[4]
 	var pins := {}
@@ -279,7 +297,7 @@ static func evaluate(t: Dictionary,d: Dictionary) -> Dictionary:
 		for key in ["desk","month"]:
 			if s[key]==answer.sums[key] and _overlap(answer[key],d[key])==1.0: points+=20
 			else: feedback="각 창구에서 처리한 건수를 합산해 주세요. 두 보고서에 포함할 활동도 확인해 주세요."
-		if exact<1.0: feedback="8월 기준과 대상 활동의 확정분만 붙여 주세요. 취소와 다른 달은 빼 주세요."
+		if exact<1.0: feedback=_month_label(period(t))+" 기준과 대상 활동의 확정분만 붙여 주세요. 취소와 다른 달은 빼 주세요."
 		if d.cause==answer.cause: points+=15
 		elif feedback=="": feedback="두 수치의 차이가 연장 때문인지, 제외할 기록이 들어간 건지 확인해 주세요."
 		if d.action==answer.action: points+=10
@@ -294,7 +312,7 @@ static func evaluate(t: Dictionary,d: Dictionary) -> Dictionary:
 		points+=35.0*(hits+int(with_scope and d.scope))/(answer.pins.size()+int(with_scope))
 		if with_scope:
 			if d.action==answer.action and d.action>=0: points+=25
-			if t.covered_until<TODAY and d.action!=2: feedback="입고 장부가 오늘까지 동기화됐나요? 빠진 시간이 있으면 판단을 미뤄 주세요."
+			if t.covered_until<as_of(t) and d.action!=2: feedback="입고 장부가 오늘까지 동기화됐나요? 빠진 시간이 있으면 판단을 미뤄 주세요."
 			elif targets.any(func(src):return t.ledgers.receipts.rows.any(func(a):return a[0]==row(t,src)[0] and a[2]=="입고")):
 				feedback="반송 뒤에 다시 들어온 호도 있어요. 같은 발행번호의 마지막 기록까지 봐 주세요."
 			elif ratio<1 or d.action!=answer.action: feedback="단독 발행된 호 중 오늘부터 문의 가능한 호만 확인해 주세요."

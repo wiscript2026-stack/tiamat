@@ -226,7 +226,7 @@ func _bar() -> void:
 		draw_circle(center,19,Color(c,.51*a),false,1.1,true)
 		if item == Stage.QUEUE:
 			label("Q",center.x-18,center.y-1,21,c,mono,HORIZONTAL_ALIGNMENT_CENTER,36)
-			label("잔여 임무",1132,787,BODY,Color(WHITE,a))
+			label("대기 임무",1132,787,BODY,Color(WHITE,a))
 			label("%d건" % pending.size(),1209,787,BODY,Color(GOLD,a),bold)
 		else:
 			_paper(center,c)
@@ -246,7 +246,7 @@ func _card() -> void:
 
 func _queue() -> void:
 	label("Q",28,33,21,MINT,mono)
-	label("잔여 임무  %d건" % pending.size(),54,34,BODY,MINT,bold)
+	label("대기 임무  %d건" % pending.size(),54,34,BODY,MINT,bold)
 	if pending.is_empty():
 		var available: bool = game.jobs.can_accept()
 		var next_set: bool = game.jobs.more
@@ -284,6 +284,16 @@ func _queue() -> void:
 		hints=PackedStringArray(["분류 단서  ·  "+game.jobs.collection.book(task.target).topic,"서가 위치와 대출 기록을 확인하세요."])
 	elif task.has("kind") and task.has("signature"):
 		hints=PackedStringArray(["두 권의 용도와 대출 기록을 확인하세요." if task.kind==4 else "질문에 나온 두 대목을 확인하세요.","확인한 내용만 먼저 보낼 수 있어요."])
+	if not started:
+		var day: int=game.jobs.days.stage()
+		if day==3 and task.get("kind")==2:
+			hints=PackedStringArray(["후보 도서에서 두 장면을 찾아보세요.","대목마다 응답 후보를 하나씩 고르세요."])
+		elif day==3 and task.get("kind")==3:
+			hints=PackedStringArray(["목적과 어려움을 한 문장씩 고르세요.","결말이 담긴 대목은 빼 주세요."])
+		elif day==4 and task.get("kind")==4:
+			hints=PackedStringArray(["용도별로 다른 책을 한 권씩 고르세요.","각 책 아래에서 대출 기록을 확인하세요."])
+		elif day==5 and task.has("staff"):
+			hints=PackedStringArray(["대출 가능한 사본을 고정하세요.","같은 바코드의 마지막 스캔을 찾으세요."])
 	for j in hints.size(): label(hints[j],28,350+26*j,BODY)
 	var p := Vector2(411,340)
 	var focused := hot==START or (keyboard and choice==Stage.QUEUE)

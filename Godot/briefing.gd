@@ -222,7 +222,7 @@ func _introduction() -> void:
 	var banner := Rect2(224,193,1152,222)
 	draw_texture_rect(SCENE,banner,false)
 	strip(banner,Color.TRANSPARENT,12,RULE)
-	label("미국 캘리포니아   ·   2020년 9월 14일",257,225,SMALL,MINT,bold)
+	label("미국 캘리포니아   ·   "+game.jobs.days.today.left(4)+"년 "+game.jobs.days.short_date(game.jobs.days.today),257,225,SMALL,MINT,bold)
 	label(Catalog.BRANCH,255,266,32,WHITE,bold)
 	label("옛 항구의 지도부터 오늘 들어온 새 책까지, 주민들이 찾는 자료를 모아 둔 곳입니다.",257,313,BODY)
 	label("1층에는 지역 기록과 신착 도서가, 2층에는 어린이·청소년 도서와 문학 작품이 있습니다.",257,342,BODY)
@@ -234,6 +234,12 @@ func _introduction() -> void:
 		["사서 의뢰","전산 정보에서 장부를 대조하고 보고서에 근거와 판단을 담으세요."],
 		["답변 보내기","내용을 검토하고 전송하세요. 추가 요청을 받으면 근거를 다시 살펴보세요."]
 	]
+	if game.jobs.days.guided and not game.jobs.lab.authorized:
+		if game.jobs.days.stage()<=2:
+			steps[0]=["도서 찾기","제목과 분류 단서로 자료실을 찾아 소장 목록을 열어 보세요."]
+			steps[1]=["기록 확인","같은 책의 서가 위치와 대출 기록을 각각 채택하세요."]
+		else:
+			steps[1]=["도서 열람","후보 도서에서 근거가 되는 대목을 찾아 응답을 고르세요."]
 	for i in steps.size():
 		var y := 547+i*55
 		if i < 2: draw_line(Vector2(253,y+16),Vector2(253,y+39),RULE)

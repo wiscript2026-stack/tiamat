@@ -25,7 +25,13 @@ const BRIEFS := {
 	"Y-11.04":["전시를 여는 이유와 창문에 그린 것을","전시 목적","창의 그림",0,1],
 	"L-11.04":["책갈피의 흔적과 조사가 막힌 이유를","책갈피","막힌 이유",1,2],
 }
-const SIZE := 6
+const Days := preload("res://operating_days.gd")
+const Opening := preload("res://opening_week.gd")
+var day := 0
+var intro_floors := []
+var special_loans := []
+var size := Days.LEGACY_COUNT
+var date := Days.FIRST
 const QUEUE_LIMIT := 3
 
 # Each role can have more than one valid book. Conditional titles are
@@ -59,6 +65,9 @@ var recent_shelves := []
 var recent_rooms := []
 var first := false
 
+func _init(stage := 0) -> void:
+	day=stage
+
 static func _type(tier: int) -> int:
 	return maxi(1,tier-1)
 
@@ -75,14 +84,14 @@ static func valid(tiers: Array, minimum_types := 4) -> bool:
 		last=kind
 		types[kind]=true
 		cap+=20+3*(tier-1)
-	return tiers.size()==SIZE and types.size()>=minimum_types and cap>=141 and cap<=165
+	return tiers.size() in Days.LOADS and types.size()>=minimum_types and cap*6>=141*tiers.size() and cap*6<=165*tiers.size()
 
 func _draw_order(prior: Array) -> Array:
 	# Whole-sequence rejection preserves relative weights within the valid set.
 	while true:
 		var order := []
 		var kinds := []
-		for i in SIZE:
+		for i in size:
 			var roll := rng.randi_range(1,100)
 			var tier := 1 if roll<=20 else 2 if roll<=40 else 3 if roll<=65 else 4 if roll<=85 else 5
 			order.append(tier)
@@ -93,28 +102,33 @@ func _draw_order(prior: Array) -> Array:
 func _draw_arrivals() -> Array:
 	var counts := [1]
 	var held := 1
-	var left := SIZE-1
-	for i in SIZE-1:
+	var left := size-1
+	for i in size-1:
 		held-=1
 		var roll := rng.randi_range(1,100)
 		var amount := (1 if roll<=60 else 2 if roll<=90 else 3) if held==0 else (0 if roll<=50 else 1 if roll<=90 else 2)
+		if day==1 and i==0: amount=1
 		amount=mini(amount,mini(QUEUE_LIMIT-held,left))
 		left-=amount
 		held+=amount
 		counts.append(amount)
 	return counts
 
-func build(collection: Collection, old: Array, issued: int, seed_value: int, old_shelves: Dictionary) -> Dictionary:
+func build(collection: Collection, old: Array, issued: int, seed_value: int, old_shelves: Dictionary, count := 6) -> Dictionary:
+	size=count
 	rng.seed=seed_value
 	books=collection
 	books.populate(rng,old_shelves)
 	return _assign(old,issued)
 
-func refill(collection: Collection, old: Array, offset: int, legacy: bool, preferred: Array) -> Dictionary:
+func refill(collection: Collection, old: Array, offset: int, legacy: bool, preferred: Array, count: int, today: String) -> Dictionary:
+	size=count
+	date=today
 	rng.randomize()
 	books=collection
 	# A fixed-order legacy save only contains the original 27 books.
 	if legacy: books.populate(rng,{})
+	books.open_day(today,rng)
 	return _assign(old,old.size(),offset,preferred)
 
 func _assign(old: Array, issued: int, offset := 0, preferred := []) -> Dictionary:
@@ -125,55 +139,57 @@ func _assign(old: Array, issued: int, offset := 0, preferred := []) -> Dictionar
 		if i<issued:
 			previous.append(t.get("signature",""))
 			if i==0: last_first=t.get("targets",[t.get("target","")])
-	# Use one spare slot without displacing any of the four patron types.
-	# Shuffle without replacement across batches, including after a reload.
-	var bag := []
-	var last := ""
-	var prior_staff := ""
-	for task in old:
-		if task.has("staff"):
-			last=task.staff
-			if offset>0:
-				prior_staff=task.get("previous_staff","")
-				bag=task.next_staff.duplicate()
-				# 0.12 bags contain book cases only. Keep the current six jobs intact.
-				if not task.has("previous_staff"):
-					bag.append_array(Staff.Reports.KINDS)
-					Collection.shuffle(bag,rng)
-	if bag.is_empty():
-		bag=Staff.KINDS.duplicate()
-		Collection.shuffle(bag,rng)
-	var recent := [last,prior_staff]
-	var kind := ""
-	for requested in preferred:
-		if requested not in recent:
-			kind=requested
-			break
-	if kind=="":
-		for i in range(bag.size()-1,-1,-1):
-			if bag[i] not in recent:
-				kind=bag[i]
-				break
-	if kind=="": kind=bag.back()
-	bag.erase(kind)
-	var tier_needed := Staff.difficulty(kind)
+	if day==1:
+		intro_floors=[0,1,2]
+		Collection.shuffle(intro_floors,rng)
+		intro_floors=[0,0]+intro_floors
+	if day==2:
+		recent_rooms.append(old.back().target.left(1))
+		special_loans=["대출 중","관내 열람"]
+		Collection.shuffle(special_loans,rng)
 	var order := []
-	var slots := []
-	while slots.is_empty():
-		order=_draw_order(prior)
-		for i in range(1,SIZE):
-			if order[i]!=tier_needed: continue
+	var staff_index := -1
+	var kind := ""
+	if day in range(1,Opening.LAST+1):
+		order=Opening.draw(day,size,rng)
+		for i in size:
+			if order[i] is String:
+				staff_index=i
+				kind=order[i]
+	var staff_turn := {}
+	if order.is_empty() or staff_index>=0:
+		staff_turn=_staff_turn(old,offset,preferred,kind)
+		kind=staff_turn.kind
+	# In ordinary play use a spare slot without displacing any patron type.
+	if order.is_empty():
+		var tier_needed := Staff.difficulty(kind)
+		var slots := []
+		while slots.is_empty():
+			order=_draw_order(prior)
 			var types := order.map(_type)
-			if types.count(_type(tier_needed))>1: slots.append(i)
-	var staff_index: int=slots[rng.randi()%slots.size()]
+			if size>=7 and types.count(1)-int(tier_needed==2)<2: continue
+			if types.count(_type(tier_needed))<=1: continue
+			for i in range(1,size):
+				if order[i]==tier_needed: slots.append(i)
+		staff_index=slots[rng.randi()%slots.size()]
+	# Revisit yesterday's shelf from the circulation desk. Reserve that copy
+	# before assigning today's patrons so they cannot take the same title.
+	var target := ""
+	if day==5:
+		for t in old:
+			if not t.has("kind") and Staff.eligible(kind,books.book(t.target)):
+				target=t.target
+				used[target]=true
+				break
 	var tasks := []
-	tasks.resize(SIZE)
+	tasks.resize(size)
 	# Allocate scarce paired sources before single works, then use the
 	# remaining holdings for lookups. Reserve the opening question first.
-	var indices := [0]
-	for tier in [5,4,3,2,1]:
-		for i in range(1,SIZE):
-			if order[i]==tier: indices.append(i)
+	var indices := range(size) if day in [1,2] else [0]
+	if day not in [1,2]:
+		for tier in [5,4,3,2,1]:
+			for i in range(1,size):
+				if i!=staff_index and order[i]==tier: indices.append(i)
 	for i in indices:
 		if i==staff_index: continue
 		first=i==0
@@ -196,18 +212,53 @@ func _assign(old: Array, issued: int, offset := 0, preferred := []) -> Dictionar
 			used[id]=true
 			recent_shelves.append(Catalog.stack(id))
 			recent_rooms.append(id.left(1))
-	var target := ""
-	if kind in Staff.BOOK_CASES:
+	if staff_index<0: return {"tasks":tasks,"arrivals":_draw_arrivals()}
+	if target=="" and kind in Staff.BOOK_CASES:
 		var options := []
 		for id in books.records:
 			if not used.has(id) and Staff.eligible(kind,books.book(id)): options.append(id)
 		target=Staff.EXAMPLES[kind] if offset==0 and Staff.EXAMPLES[kind] in options else _pick(options)
-	var staff := Staff.build(kind,target,books,0 if offset==0 and kind in Staff.BOOK_CASES else rng.randi())
+	var staff := Staff.build(kind,target,books,0 if offset==0 and kind in Staff.BOOK_CASES else rng.randi(),date)
 	staff.id="Q-%03d" % (offset+staff_index+1)
-	staff.next_staff=bag
-	staff.previous_staff=last
+	staff.next_staff=staff_turn.bag
+	staff.previous_staff=staff_turn.last
 	tasks[staff_index]=staff
 	return {"tasks":tasks,"arrivals":_draw_arrivals()}
+
+# Maintain the same six-case bag across refills, saves and the first week.
+func _staff_turn(old: Array, offset: int, preferred: Array, kind: String) -> Dictionary:
+	var bag := []
+	var last := ""
+	var prior_staff := ""
+	for task in old:
+		if task.has("staff"):
+			last=task.staff
+			if offset>0:
+				prior_staff=task.get("previous_staff","")
+				bag=task.next_staff.duplicate()
+				# 0.12 bags contain book cases only. Keep the current six jobs intact.
+				if not task.has("previous_staff"):
+					bag.append_array(Staff.Reports.KINDS)
+					Collection.shuffle(bag,rng)
+	if bag.is_empty():
+		bag=Staff.KINDS.duplicate()
+		Collection.shuffle(bag,rng)
+	var recent := [last,prior_staff]
+	if day in range(7,11):
+		kind=Opening.staff_case(day,size,bag,preferred)
+	if kind=="":
+		for requested in preferred:
+			if requested not in recent:
+				kind=requested
+				break
+	if kind=="":
+		for i in range(bag.size()-1,-1,-1):
+			if bag[i] not in recent:
+				kind=bag[i]
+				break
+	if kind=="": kind=bag.back()
+	bag.erase(kind)
+	return {"kind":kind,"bag":bag,"last":last}
 
 func _free(id: String) -> bool:
 	return not used.has(id) and (not first or id not in last_first)
@@ -226,11 +277,21 @@ func _pick(ids: Array) -> String:
 
 func _lookup(tier: int) -> Dictionary:
 	var status := "대출 가능" if tier==1 else ("관내 열람" if rng.randi()%2==0 else "대출 중")
+	if day==2 and tier==2: status=special_loans.pop_back()
 	var pool := []
+	var preferred := []
+	var position := used.size()
 	for id in books.records:
-		if _free(id) and books.status(id)==status and "lookup/"+id not in previous:
-			pool.append(id)
-	var code := _pick(pool)
+		if not _free(id) or books.status(id)!=status or "lookup/"+id in previous: continue
+		if day in [1,2] and not recent_rooms.is_empty() and id.left(1)==recent_rooms.back(): continue
+		if day==1:
+			if not Catalog.on_floor(id,intro_floors[position]): continue
+			if position<2 and books.shelves[Catalog.stack(id)].find(id)<6: preferred.append(id)
+		# Copies on permanent display keep their stock when tomorrow opens.
+		if day==4 and first and not Collection.rotates_stock(id) and Staff.eligible("trace",books.book(id)):
+			preferred.append(id)
+		pool.append(id)
+	var code := _pick(pool if preferred.is_empty() else preferred)
 	var b := books.book(code)
 	var q := "『%s』" % b.title
 	var subject := "서가와 대출 가능 여부"
@@ -246,7 +307,11 @@ func _lookup(tier: int) -> Dictionary:
 			q+="\n어디서 볼 수 있을까요?\n집에 가져가서 봐도 되나요?"
 			thanks="도서관 안에서만 봐야겠군요."
 		_:
-			if rng.randi()%2==0 or code.begins_with("P-"):
+			if day==1 and position<2:
+				var room := Catalog.room_label(code)
+				if first: q+="\n%s에서 어느 서가를 찾아야 하나요?\n오늘 빌릴 수 있을까요?" % room
+				else: q+="\n%s에서 찾고 있어요.\n서가 위치와 대출 가능 여부를 알려 주세요." % room
+			elif rng.randi()%2==0 or code.begins_with("P-"):
 				q+="\n오늘 빌릴 수 있나요? "+prompt
 			else:
 				q+="\n%s 작가의 책을 찾고 있어요.\n서가 위치와 대출 여부를 알려 주세요." % b.author
@@ -285,7 +350,7 @@ func _story(tier: int) -> Dictionary:
 		t.pages=[]
 		for book in candidates: t.pages.append_array([book+":0",book+":1"])
 	else:
-		var second := rng.randi()%2==0
+		var second := day!=3 and rng.randi()%2==0
 		t.subject="두 문장으로 소개하기"
 		var brief: Array=BRIEFS[id] if second else ["주인공의 목적과 겪은 어려움을","처음 목적","겪은 문제",0,2]
 		t.question="『%s』에서\n%s\n결말 없이 두 문장으로 알려 주세요." % [books.book(id).title,brief[0]]

@@ -13,9 +13,15 @@ static func reload_run(j: Jobs) -> Jobs:
 	return copy
 
 # Play real generated groups and stop on the next unstarted staff request.
+static func finish_day(j: Jobs) -> bool:
+	for i in j.tasks.size()-j.closed_count():
+		j.begin(j.pending()[0])
+		if not RotationChecks._solve(j): return false
+	return j.exhausted()
+
 static func find_report(j: Jobs) -> Dictionary:
-	for i in 12:
-		if j.exhausted(): j.advance_arrivals(5000)
+	for i in 16:
+		if j.exhausted(): j.next_day()
 		var task: Dictionary=j.pending()[0]
 		if task.has("staff"): return task
 		j.begin(task)
@@ -33,17 +39,14 @@ static func example(kind: String, skills: Array) -> Jobs:
 	return j
 
 static func verify(check: Callable) -> void:
-	var run := Jobs.new()
-	run.new_run(Jobs.new(),127366)
+	var run := RotationChecks.ordinary(Jobs.new(),127366)
 	var seen := []
 	for n in 3:
 		var task := find_report(run)
 		seen.append(task.staff)
 		check.call(run.lab.authorized and run.lab.events.pending.count("staff")==1,"one staff approval")
 		check.call(run.lab.sql_open()==(n==2),"earned reports only")
-		if n==2:
-			check.call(run.train("sql") and not run.train("complex") and run.train("join") and not run.train("complex") and run.train("group") and run.train("complex"),"both prerequisites required")
-		else: check.call(not run.train("sql"),"no purchase before two reports")
+		check.call(not run.train("sql"),"no reservations during day")
 		run.begin(task)
 		var solution := Staff.solution(task)
 		var d := run.note()
@@ -55,15 +58,19 @@ static func verify(check: Callable) -> void:
 			check.call(run.lab.verified_reports==[task.id],"retries never double count a report")
 		else:
 			if n==2:
-				check.call(run.train("sort") and "sort" not in d.skills,"purchases affect fresh reports only")
+				check.call(not run.train("sort") and "sort" not in d.skills,"purchases affect fresh reports only")
 				d.query="SELECT * FROM "+d.table
 				d.sql_mode=true
 				run.lab.template=d.query
 			run=reload_run(run)
-			check.call(run.note()==d and run.lab.owned.size()==(5 if n==2 else 0),"draft, SQL, skills and order restored")
+			check.call(run.note()==d and run.lab.owned.size()==(4 if n==2 else 0),"draft, SQL, skills and order restored")
 			if n==2: check.call(run.lab.template==d.query,"template restored")
 			Staff.pin(task,run.note(),solution.pins.front())
 			check.call(RotationChecks._solve(run),"staff resubmission accepted")
+		if n==1:
+			check.call(finish_day(run),"close second day")
+			check.call(run.train("sql") and not run.train("complex") and run.train("join") and not run.train("complex") and run.train("group") and run.train("complex"),"both prerequisites required")
+			check.call(run.lab.cancellation("join")==["join","complex"],"dependent SQL reservation cancellation")
 	check.call(seen.all(func(kind):return kind in Staff.KINDS and seen.count(kind)==1) and run.lab.events.pending.count("sql")==1,"first three requests without replacement and single event")
 	var expired := example("trace",[])
 	expired.advance_response(120000)
@@ -198,8 +205,7 @@ static func _more_reports(check: Callable) -> void:
 	_rotation(check)
 
 static func _rotation(check: Callable) -> void:
-	var run := Jobs.new()
-	run.new_run(Jobs.new(),397501)
+	var run := RotationChecks.ordinary(Jobs.new(),397501)
 	var seen := []
 	for n in 12:
 		var t := find_report(run)
@@ -209,10 +215,11 @@ static func _rotation(check: Callable) -> void:
 		check.call(RotationChecks._solve(run),"complete report "+t.staff)
 		run=reload_run(run)
 		if n%6==5: check.call(Staff.KINDS.all(func(k):return k in seen.slice(n-5)),"all six without replacement")
+	check.call(finish_day(run),"finish twelfth day")
 	var old := run.tasks.duplicate(true)
 	check.call(run.train("sql") and run.train("sort") and run.tasks==old,"training leaves issued tasks unchanged")
 	run=reload_run(run)
-	check.call(run.preferred_staff==["pickup"],"research preference survives resume")
+	check.call(run.lab.plan==["sql","sort"] and run.preferred_staff.is_empty(),"practice assignment waits for deployment")
 	for n in 3:
 		var task := find_report(run)
 		run.begin(task)

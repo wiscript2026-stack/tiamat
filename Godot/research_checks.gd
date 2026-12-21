@@ -27,6 +27,17 @@ static func _readers() -> Jobs:
 	jobs.accept()
 	return jobs
 
+static func _night() -> Jobs:
+	var jobs := _readers()
+	for i in [3,4,5]:
+		jobs.begin(jobs.tasks[i])
+		jobs.advance_response(120000)
+	return jobs
+
+# Unit fixtures can represent prior deployments even on the fixed tutorial order.
+static func _grant(jobs: Jobs, key: String) -> bool:
+	return jobs.lab.purchase(key,jobs.balance_tenths())
+
 static func _both(d: Dictionary, id: int) -> void:
 	for i in 2:
 		d.slot=i
@@ -39,8 +50,8 @@ static func verify(check: Callable) -> void:
 	check.call(jobs.balance_tenths()==20 and jobs.lab.events.pending.is_empty(),"no first-question grant")
 	jobs.accept()
 	jobs.begin(jobs.tasks[1])
-	check.call(jobs.train("index") and not jobs.train("index") and jobs.balance_tenths()==0,"one exact debit")
-	check.call(not jobs.train("expand") and not jobs.train("beam"),"no credit or early company research")
+	check.call(_grant(jobs,"index") and not _grant(jobs,"index") and jobs.balance_tenths()==0,"one exact debit")
+	check.call(not _grant(jobs,"expand") and not _grant(jobs,"beam"),"no credit or early company research")
 	jobs.begin(jobs.tasks[2])
 	check.call("index" in jobs.note().skills and jobs.notes["Q-002"].skills.is_empty(),"new abilities stay out of active drafts")
 	jobs=_resume(jobs)
@@ -48,8 +59,8 @@ static func verify(check: Callable) -> void:
 	_solve_lookup(jobs,1)
 	var balance := jobs.balance_tenths()
 	check.call(jobs.lab.offered and jobs.lab.profile=="" and jobs.lab.unlocked.is_empty(),"second question proposes but never installs")
-	check.call(jobs.train("beam") and not jobs.train("top") and jobs.balance_tenths()==balance and jobs.lab.chance()==15,"one exclusive free profile")
-	check.call(not jobs.train("verify") and jobs.train("rag") and jobs.lab.chance()==45,"independent branches and prerequisites")
+	check.call(_grant(jobs,"beam") and not _grant(jobs,"top") and jobs.balance_tenths()==balance and jobs.lab.chance()==15,"one exclusive free profile")
+	check.call(not _grant(jobs,"verify") and _grant(jobs,"rag") and jobs.lab.chance()==45,"independent branches and prerequisites")
 	_solve_lookup(jobs,2)
 	jobs.accept()
 	check.call(jobs.lab.guaranteed and jobs.lab.unlocked.is_empty(),"lookup preserves RAG and smooth run earns no patch")
@@ -72,14 +83,20 @@ static func verify(check: Callable) -> void:
 # Earn the actual cost through the random generator, save a rewritten draft
 # and submit it with the same grading rules as a hand-picked original.
 static func _live_campaign(check: Callable) -> void:
-	var jobs := Jobs.new()
-	jobs.new_run(Jobs.new(),93741)
+	var jobs := preload("res://rotation_checks.gd").ordinary(Jobs.new(),93741)
 	var expanded := jobs.collection.search("입장권",true)
 	check.call("Y-11.01" in expanded and not "Y-11.01" in jobs.collection.search("입장권"),"expanded catalog includes cinema synonyms")
+	for i in jobs.tasks.size():
+		jobs.begin(jobs.tasks[i])
+		check.call(preload("res://rotation_checks.gd")._solve(jobs),"reference solution on generated run")
+	var funds := jobs.balance_tenths()
+	check.call(jobs.train("rag") and jobs.train("decode") and jobs.train("top") and not jobs.train("beam"),"reserve both levels and one profile")
+	check.call(jobs.balance_tenths()==funds and jobs.available_tenths()==funds-60 and jobs.lab.owned.is_empty() and jobs.lab.profile=="","night reservations are not active")
+	jobs=_resume(jobs)
+	check.call(jobs.next_day() and jobs.balance_tenths()==funds-60 and jobs.lab.profile=="top" and not jobs.next_day(),"deploy once")
 	var used := false
-	for i in 6:
-		if jobs.balance_tenths()>=60 and not used and jobs.tasks[i].has("kind"):
-			check.call(jobs.train("rag") and jobs.train("decode") and jobs.train("top"),"funded upgrades before a fresh inquiry")
+	for i in jobs.tasks.size():
+		if not used and jobs.tasks[i].has("kind"):
 			jobs.begin(jobs.tasks[i])
 			var task := jobs.current()
 			var d := jobs.note()
@@ -99,30 +116,33 @@ static func _live_campaign(check: Callable) -> void:
 		else:
 			jobs.begin(jobs.tasks[i])
 			check.call(preload("res://rotation_checks.gd")._solve(jobs),"reference solution on generated run")
-	check.call(used and jobs.done.size()==6 and jobs.train("index"),"funded research also works between batches")
+	check.call(used and jobs.done.size()==jobs.tasks.size() and jobs.train("index"),"funded research also works between batches")
 
 	_continuation(check,jobs)
 
 static func _continuation(check: Callable, jobs: Jobs) -> void:
-	var original := jobs.collection.snapshot()
+	var delays := 0
 	for cycle in range(1,5):
 		var before := jobs.tasks.map(func(t): return t.signature)
-		var budget := jobs.balance_tenths()
+		var budget := jobs.available_tenths()
+		var offset := jobs.history.size()+jobs.tasks.size()
 		var totals := jobs.patron_totals()
-		check.call(not jobs.advance_arrivals(4999) and jobs.pending().is_empty(),"wait between batches")
+		check.call(jobs.exhausted() and jobs.pending().is_empty(),"night has no pending requests")
 		jobs=_resume(jobs)
-		check.call(jobs.advance_arrivals(1) and not jobs.advance_arrivals(12000),"spawn once and only once")
+		check.call(jobs.next_day() and not jobs.next_day(),"open once and only once")
 		jobs=_resume(jobs)
 		check.call(jobs.patron_totals()==totals and jobs.balance_tenths()==budget and jobs.lab.profile=="top" and "index" in jobs.lab.owned,"carry outcomes, budget and abilities across batches")
-		check.call(jobs.collection.snapshot()==original and jobs.tasks.all(func(t):return t.signature not in before),"new questions on the same collection")
-		check.call(jobs.pending().size()==1 and jobs.current().id=="Q-%03d" % (cycle*6+1),"unique IDs, one opening inquiry")
-		for i in 6:
+		check.call(jobs.collection.records.size()==324 and jobs.tasks.all(func(t):return t.signature not in before),"new questions on the same collection")
+		check.call(jobs.pending().size()==1 and jobs.current().id=="Q-%03d" % (offset+1),"unique IDs, one opening inquiry")
+		for i in jobs.tasks.size():
 			jobs.begin(jobs.pending().back())
-			if i%2==0: jobs.advance_response(120000)
+			if i%2==0:
+				jobs.advance_response(120000)
+				delays+=1
 			else: check.call(preload("res://rotation_checks.gd")._solve(jobs),"continuation is playable")
 	var totals := jobs.patron_totals()
-	check.call(totals.resolved+totals.timed_out==25 and totals.departed==0 and jobs.lab.staff_ids.size()==5,"separate lifetime patron and staff counters")
-	check.call(jobs.lab.events.pending.count("slots")==1 and jobs.lab.delays.size()==12,"linked event issued once across batches")
+	check.call(totals.resolved+totals.timed_out==jobs.history.size()+jobs.tasks.size()-6 and totals.departed==0 and jobs.lab.staff_ids.size()==6,"separate lifetime patron and staff counters")
+	check.call(jobs.lab.events.pending.count("slots")==1 and jobs.lab.delays.size()==delays,"linked event issued once across batches")
 	var saved := ConfigFile.new()
 	jobs.store(saved)
 	saved.erase_section("external_events")
@@ -176,7 +196,7 @@ static func _updates(check: Callable) -> void:
 	jobs.advance_response(11111)
 	check.call(jobs.reanalyze() and not jobs.reanalyze() and jobs.note().picks==picks and jobs.note().remaining_ms==108889 and jobs.note().requests==0,"manual reanalysis preserves clock and selections")
 	jobs=_resume(jobs)
-	check.call(jobs.lab.used and jobs.note().revised and jobs.train("rag") and not jobs.note().fill,"use saved and research during last draft only affects new work")
+	check.call(jobs.lab.used and jobs.note().revised and not jobs.train("rag") and not jobs.note().fill,"daytime research cannot affect a saved draft")
 	jobs=_readers()
 	jobs.begin(jobs.tasks[3])
 	Rules.pick(jobs.note(),1)
@@ -186,7 +206,7 @@ static func _updates(check: Callable) -> void:
 
 static func _generation(check: Callable) -> void:
 	var jobs := _readers()
-	check.call(jobs.train("rag") and jobs.train("decode") and jobs.train("top") and jobs.balance_tenths()==6,"advanced price and Top-k")
+	check.call(_grant(jobs,"rag") and _grant(jobs,"decode") and _grant(jobs,"top") and jobs.balance_tenths()==6,"advanced price and Top-k")
 	jobs.begin(jobs.tasks[3])
 	var d := jobs.note()
 	d.page="a6"

@@ -137,7 +137,7 @@ func _draw() -> void:
 		draw_circle(Vector2(1247,319),6+5*r,Color(1,.88,.46,(1.0-r/12.0)*(.05+.028*cos(elapsed*1.8))))
 	if mode!="menu": draw_rect(FRAME,Color("000b1270"))
 	mark(Vector2(91,70),.94,MINT)
-	label("2020.09.14",134,70,17,PALE,mono)
+	label(game.jobs.days.today.replace("-","."),134,70,17,PALE,mono)
 	label("/",256,70,17,Color("627b7e"),mono)
 	label("CALIFORNIA, US",285,70,17,DIM,mono)
 	_utilities()
@@ -147,7 +147,7 @@ func _draw() -> void:
 	label("TM-0000",1340,739,27,WHITE,mono,HORIZONTAL_ALIGNMENT_RIGHT,190)
 	var status := "학습 대기 중"
 	if game.progress=="talk": status="대화 연결 중"
-	elif game.progress=="core": status="모델 가동 중"
+	elif game.progress=="core": status="야간 연구 중" if game.jobs.exhausted() else "모델 가동 중"
 	elif game.progress in ["reading","library","staff"]: status="임무 진행 중"
 	draw_circle(Vector2(1405,774),4,MINT)
 	label(status,1415,773,16,PALE,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,115)

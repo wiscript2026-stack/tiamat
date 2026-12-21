@@ -168,6 +168,9 @@ func _act(id: String) -> void:
 			if game.PRACTICE: game.return_to_queue(); return
 			reply=game.send_reply()
 			_dialog("reply")
+		"interest":
+			game.show_interests("sql")
+			return
 		"switch":
 			if not editor: return
 			d.sql_mode=not d.sql_mode
@@ -339,6 +342,9 @@ func _manual() -> void:
 	label(tab.title,316,265,22,WHITE,bold)
 	label("%d건" % tab.rows.size(),448,265,16,SKY)
 	if editor: _button("switch",Rect2(937,245,141,41),"SQL 조회  ›",true)
+	elif not game.PRACTICE:
+		_button("interest",Rect2(885,245,193,41),"     SQL  ·  관심 등록됨" if "sql" in game.jobs.lab.interests else "     SQL  ·  관심 등록")
+		padlock(Vector2(909,265),SKY,.78)
 	var hint := "행을 눌러 근거를 고정하세요. 다시 누르면 해제됩니다."
 	match d.table:
 		"pickup": hint="회수할 책을 고정하세요. 대기가 있으면 다음 예약자에게, 없으면 일반 서가로 보냅니다."
@@ -383,7 +389,7 @@ func _manual() -> void:
 			_fit(str(a[j]) if a[j]!=null else "기록 없음",x,y,widths[j]-10,17,tint,mono if j==0 else ui_font)
 			x+=widths[j]
 	draw_line(Vector2(316,757),Vector2(1077,757),EDGE)
-	label("기준 시각    2020.09.14   09:30",316,785,14,SKY)
+	label("기준 시각    %s   09:30" % Reports.as_of(task).replace("-","."),316,785,14,SKY)
 	if tab.rows.size()>6:
 		_button("ledgerpage/"+str(ledger_page-1),Rect2(835,765,71,36),"‹ 이전",false,ledger_page>0)
 		label("%d / %d" % [ledger_page+1,ceili(tab.rows.size()/6.0)],906,783,14,SKY,mono,HORIZONTAL_ALIGNMENT_CENTER,100)
@@ -437,7 +443,7 @@ func _sql() -> void:
 			var value = results.rows[i][j]
 			_fit(str(value) if value!=null else "NULL",324+(j%5)*w,y,w-14,16,WHITE)
 	if count==0: label("이 조건에 맞는 기록이 없습니다.",314,626,17,SKY,ui_font,HORIZONTAL_ALIGNMENT_CENTER,764)
-	label("기준 시각    2020.09.14   09:30",316,782,14,SKY)
+	label("기준 시각    %s   09:30" % Reports.as_of(task).replace("-","."),316,782,14,SKY)
 	if count>5:
 		_button("page/"+str(page-1),Rect2(886,765,55,36),"‹",false,page>0)
 		label("%d / %d" % [page+1,ceili(count/5.0)],941,783,14,SKY,mono,HORIZONTAL_ALIGNMENT_CENTER,82)
@@ -523,7 +529,7 @@ func _register() -> void:
 	var key: String=task.list[1]
 	var tab: Dictionary=task.ledgers[key]
 	var sub := "09:30 기준 전체 연장 기록입니다. 승인된 경우에만 원래 만료 시각 대신 연장 기한을 적용하세요."
-	if not pickup: sub="보존용 납품 전체 이력  ·  %s까지 수록   /   오늘  %s" % [task.covered_until,Reports.TODAY]
+	if not pickup: sub="보존용 납품 전체 이력  ·  %s까지 수록   /   오늘  %s" % [task.covered_until,Reports.as_of(task)]
 	_sheet(tab.title+" 대조",sub)
 	label("예약 서가 번호" if pickup else "구독 발행번호",402,290,15,SKY,bold)
 	var ids := []

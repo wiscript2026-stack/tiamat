@@ -90,6 +90,12 @@ func reply_heading(result: Dictionary, x: int, y: int, width: int) -> void:
 	label(heading,x,y,20,tint,bold)
 	label("정확도  %d%%" % result.score,x+width-214,y,18,tint,bold,HORIZONTAL_ALIGNMENT_RIGHT,214)
 
+func bookmark_icon(p: Vector2, tint: Color, filled: bool) -> void:
+	var path := PackedVector2Array([p+Vector2(-7,-10),p+Vector2(7,-10),p+Vector2(7,10),p+Vector2(0,5),p+Vector2(-7,10)])
+	if filled: draw_colored_polygon(path,tint)
+	path.append(path[0])
+	draw_polyline(path,tint,1.8,true)
+
 func padlock(p: Vector2, tint: Color, scale_factor := 1.0) -> void:
 	draw_set_transform(p,0,Vector2.ONE*scale_factor)
 	draw_arc(Vector2(0,-3),6.5,PI,TAU,24,tint,2.5,true)
@@ -126,4 +132,4 @@ func budget_receipt(box: Rect2) -> void:
 	label(("+%.1f P" if reward>0 else "%.1f P") % (reward/10.0),x+160,y,20,tint,mono)
 	label(reason,end-300,y,15,PALE,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,156)
 	draw_line(Vector2(end-126,y-9),Vector2(end-126,y+9),Color(DIM,.42))
-	label("잔여 임무  %d건" % jobs.pending().size(),end-112,y,SMALL,DIM,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,94)
+	label("운영 종료" if jobs.exhausted() else "대기 임무  %d건" % jobs.pending().size(),end-112,y,SMALL,DIM,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,94)

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Days := preload("res://operating_days.gd")
 const Catalog := preload("res://catalog.gd")
 const Titles := preload("res://shelf_titles.gd")
 const AUTHORS := [
@@ -60,6 +61,33 @@ func populate(rng: RandomNumberGenerator, previous: Dictionary) -> void:
 			var due := "관내" if reference else "9월 %d일" % rng.randi_range(15,29) if stock==0 else ""
 			row.merge({"total":total,"stock":stock,"due":due})
 			records[id]=row
+
+# Refresh expired loans only at opening. Leave the books used for guaranteed
+# same-day recommendations available and retain the shelf order.
+static func rotates_stock(id: String) -> bool:
+	return id.contains(".") and id.get_slice(".",1).to_int()>=5
+
+func open_day(today: String, rng: RandomNumberGenerator) -> void:
+	var returned := 0
+	var available := []
+	# Snapshots use month/day labels. Compare the actual loan window so a
+	# future January due date is not returned at the December boundary.
+	var outstanding := {}
+	for delta in 16: outstanding[Days.short_date(Days.shift(today,delta))]=true
+	for id in records:
+		var b := book(id)
+		if b.stock==0:
+			if b.due in outstanding or b.due=="관내": continue
+			b.stock=1
+			b.due=""
+			returned+=1
+		elif rotates_stock(id) and b.due!="관내":
+			available.append(id)
+	shuffle(available,rng)
+	for id in available.slice(0,returned):
+		var b := book(id)
+		b.stock=0
+		b.due=Days.short_date(Days.shift(today,rng.randi_range(1,15)))
 
 # The saved order includes both editions and loan state. Never roll on read.
 func snapshot() -> Dictionary:

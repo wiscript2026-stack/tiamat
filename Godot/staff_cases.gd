@@ -1,6 +1,7 @@
 extends "res://staff_ledger.gd"
 
 # The staff terminal and SQL evaluator both read this one immutable case file.
+const Days := preload("res://operating_days.gd")
 const Catalog := preload("res://catalog.gd")
 const Reports := preload("res://staff_reports.gd")
 const BOOK_CASES := ["trace","merge","buy"]
@@ -16,13 +17,16 @@ static func eligible(kind: String, book: Dictionary) -> bool:
 	if kind=="merge": return book.year<=2018
 	return book.due!="관내"
 
-static func build(kind: String, id: String, books: Collection, seed_value: int) -> Dictionary:
+static func build(kind: String, id: String, books: Collection, seed_value: int, date := "") -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed=seed_value
 	var t := {"staff":kind,"target":id,"targets":[id],"case_seed":seed_value,
 		"difficulty":difficulty(kind),"patron":1,"signature":"staff/"+kind+"/"+id,
 		"ledgers":{},"list":[],"choices":[],"farewell":"제가 이어서 장부를 확인하겠습니다. 보고는 여기서 마칠게요.",
 		"timeout_reply":"회신이 늦어져서 담당자가 직접 확인하기로 했어요."}
+	# Undated cases in pre-calendar saves keep the exact original ledger.
+	if date!="": t.date=date
+	else: date=Days.FIRST
 	if kind in Reports.KINDS:
 		Reports.build(t,rng)
 		return t
@@ -52,8 +56,8 @@ static func build(kind: String, id: String, books: Collection, seed_value: int) 
 				[[loan,code,book.title,"대출 중",shelf],[tag,code,book.title,"대출 가능",shelf],
 				[alt,"BK-998",other.title,"대출 가능",other_id],["B-998","BK-999",books.book("C-13").title,"대출 중","C-13"]],1,rng)
 			_ledger(t,"scans","스캔 이력","barcode scanned_at location","바코드 스캔시각 확인장소",
-				[[tag,"2020-09-14 09:17",spot],[tag,"2020-09-12 16:40",shelf],[loan,"2020-09-11 14:20","대출대"],
-				[alt,"2020-09-14 09:19",shelf],[alt,"2020-09-14 09:10","자료실"],["B-998","2020-09-13 11:57",null]],1,rng)
+				[[tag,date+" 09:17",spot],[tag,Days.shift(date,-2)+" 16:40",shelf],[loan,Days.shift(date,-3)+" 14:20","대출대"],
+				[alt,date+" 09:19",shelf],[alt,date+" 09:10","자료실"],["B-998",Days.shift(date,-1)+" 11:57",null]],1,rng)
 		"merge":
 			t.role="사서 · 목록정리"
 			t.subject="같은 책이 두 번 등록됐나요?"
