@@ -110,9 +110,6 @@ func clock() -> String:
 
 func next_day() -> bool:
 	if not exhausted(): return false
-	for key in lab.plan:
-		if key in STAFF_PRACTICE: preferred_staff.append(STAFF_PRACTICE[key])
-	lab.deploy_plan(balance_tenths())
 	var count := days.advance(tasks.size())
 	lab.open_day(days.stage())
 	var order := Rotation.new(days.stage()).refill(collection,tasks,history.size()+tasks.size(),not rotating(),preferred_staff,count,days.today)
@@ -146,11 +143,10 @@ func earned_tenths() -> int:
 func balance_tenths() -> int:
 	return earned_tenths()-lab.spent()
 
-func available_tenths() -> int:
-	return balance_tenths()-lab.reserved_cost()
-
 func train(key: String) -> bool:
-	return exhausted() and lab.reserve(key,balance_tenths())
+	if not exhausted() or not lab.purchase(key,balance_tenths()): return false
+	if key in STAFF_PRACTICE: preferred_staff.append(STAFF_PRACTICE[key])
+	return true
 
 func reanalyze() -> bool:
 	if not is_reading() or is_closed(active) or not lab.can_extract(note()): return false
@@ -459,9 +455,6 @@ func restore(cfg: ConfigFile) -> void:
 		if is_closed(i): closed_ids.append(tasks[i].id)
 	lab.day=days.stage()
 	lab.restore(cfg,earned_tenths(),closed_ids,tasks)
-	if exhausted():
-		for key in Research._list(cfg,"plan",Research.TREE+Research.SQL+Research.PROFILE):
-			train(key)
 	var preferences = cfg.get_value("run","preferred_staff",[])
 	if preferences is Array:
 		for kind in preferences:

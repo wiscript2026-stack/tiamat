@@ -79,6 +79,25 @@ static func verify(check: Callable) -> void:
 	_updates(check)
 	_generation(check)
 	_live_campaign(check)
+	_upgrade_night(check)
+
+static func _upgrade_night(check: Callable) -> void:
+	# 0.14 and 0.15 saved an unpaid list alongside applied skills.
+	var run := _night()
+	check.call(run.train("index") and run.balance_tenths()==46,"confirmed purchase is charged at night")
+	var cfg := ConfigFile.new()
+	run.store(cfg)
+	cfg.set_value("research","plan",["expand","beam"])
+	cfg.set_value("research","interests",["index","nli"])
+	cfg.set_value("research","interest_book","A-12")
+	var copy := Jobs.new()
+	copy.restore(cfg)
+	check.call(copy.exhausted() and copy.lab.owned==["index"] and copy.lab.profile=="" and copy.balance_tenths()==46,"old unpaid choices discarded and paid skills kept")
+	var current := ConfigFile.new()
+	copy.store(current)
+	for key in ["plan","interests","interest_book"]:
+		check.call(not current.has_section_key("research",key),"removed obsolete key "+key)
+	check.call(copy.next_day() and copy.balance_tenths()==46 and copy.lab.profile=="" and copy.lab.owned==["index"],"opening cannot commit legacy choices")
 
 # Earn the actual cost through the random generator, save a rewritten draft
 # and submit it with the same grading rules as a hand-picked original.
@@ -90,10 +109,10 @@ static func _live_campaign(check: Callable) -> void:
 		jobs.begin(jobs.tasks[i])
 		check.call(preload("res://rotation_checks.gd")._solve(jobs),"reference solution on generated run")
 	var funds := jobs.balance_tenths()
-	check.call(jobs.train("rag") and jobs.train("decode") and jobs.train("top") and not jobs.train("beam"),"reserve both levels and one profile")
-	check.call(jobs.balance_tenths()==funds and jobs.available_tenths()==funds-60 and jobs.lab.owned.is_empty() and jobs.lab.profile=="","night reservations are not active")
+	check.call(jobs.train("rag") and jobs.train("decode") and jobs.train("top") and not jobs.train("beam"),"complete both levels and one profile")
+	check.call(jobs.balance_tenths()==funds-60 and jobs.lab.owned==["rag","decode"] and jobs.lab.profile=="top","all selections are paid and active immediately")
 	jobs=_resume(jobs)
-	check.call(jobs.next_day() and jobs.balance_tenths()==funds-60 and jobs.lab.profile=="top" and not jobs.next_day(),"deploy once")
+	check.call(jobs.next_day() and jobs.balance_tenths()==funds-60 and jobs.lab.profile=="top" and not jobs.next_day(),"no second debit at opening")
 	var used := false
 	for i in jobs.tasks.size():
 		if not used and jobs.tasks[i].has("kind"):
@@ -124,7 +143,7 @@ static func _continuation(check: Callable, jobs: Jobs) -> void:
 	var delays := 0
 	for cycle in range(1,5):
 		var before := jobs.tasks.map(func(t): return t.signature)
-		var budget := jobs.available_tenths()
+		var budget := jobs.balance_tenths()
 		var offset := jobs.history.size()+jobs.tasks.size()
 		var totals := jobs.patron_totals()
 		check.call(jobs.exhausted() and jobs.pending().is_empty(),"night has no pending requests")

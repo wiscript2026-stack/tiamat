@@ -75,11 +75,7 @@ func _reset(applied: bool) -> void:
 	jobs=Jobs.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed=2020
-	var book: String=game.jobs.lab.interest_book if key=="index" else ""
-	if book in game.jobs.collection.records and game.jobs.rotating():
-		jobs.collection.restore(game.jobs.collection.snapshot())
-	else:
-		jobs.collection.populate(rng,{})
+	jobs.collection.populate(rng,{})
 	if key in Lab.SQL:
 		_staff_example()
 		return
@@ -91,8 +87,8 @@ func _reset(applied: bool) -> void:
 	# Show the combined rate when a generation upgrade and Beam Search coexist.
 	if key=="beam":
 		for skill in ["rag","decode"]:
-			if skill in game.jobs.lab.owned+game.jobs.lab.plan: lab.owned.append(skill)
-	if key in ["rag","decode"] and (game.jobs.lab.profile=="beam" or "beam" in game.jobs.lab.plan): lab.profile="beam"
+			if skill in game.jobs.lab.owned: lab.owned.append(skill)
+	if key in ["rag","decode"] and game.jobs.lab.profile=="beam": lab.profile="beam"
 	var threshold := lab.chance()+1
 	if after:
 		lab.offered=true
@@ -105,12 +101,7 @@ func _reset(applied: bool) -> void:
 	lab.start(task,data,threshold if key in ["rag","beam"] else 100)
 	if key=="index":
 		data.area=0
-		var query := "밤하늘"
-		if book in jobs.collection.records:
-			query=jobs.collection.book(book).title
-			task.target=book
-			task.question="『%s』\n어느 서가에 있나요? 오늘 빌릴 수 있나요?" % query
-		data.browse={"floor":0,"area":0,"open":true,"query":query}
+		data.browse={"floor":0,"area":0,"open":true,"query":"밤하늘"}
 		go("library")
 		return
 	var sample := {"seed_value":17,"page":"a18","slot":1,"sources":["a6"],"picks":[0]}

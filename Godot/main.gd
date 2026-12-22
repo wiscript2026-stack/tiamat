@@ -17,8 +17,6 @@ var ticks: Callable = Time.get_ticks_msec
 var last_tick_ms := 0
 var checkpoint_ms := 0
 var warning: ResponseWarning
-const Interests := preload("res://research_interests.gd")
-var interests: Interests
 var audio := preload("res://sound.gd").new()
 var settings := {"music":24, "effects":55, "muted":false, "motion":true, "fullscreen":false}
 var progress := ""
@@ -129,14 +127,6 @@ func start_new() -> void:
 	answers=""
 	go("boot")
 
-func show_interests(key := "") -> void:
-	if interests==null:
-		interests=Interests.new()
-		page.add_child(interests)
-		interests.start(self)
-		if room in ["library","reading","staff"]: page.move_child(warning,-1)
-	interests.open(key)
-
 func return_to_queue() -> void:
 	go("core")
 	if not jobs.exhausted(): page.missions.show_queue()
@@ -146,7 +136,6 @@ func go(next: String) -> void:
 		remove_child(page)
 		page.queue_free()
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
-	interests=null
 	room = next
 	match room:
 		"title": page = Title.new()
@@ -177,9 +166,6 @@ func go(next: String) -> void:
 func _input(e: InputEvent) -> void:
 	if not is_instance_valid(page): return
 	if _sync_response(): return
-	if interests and interests.visible:
-		interests.handle(e)
-		return
 	if e is InputEventKey and e.pressed:
 		var focus := get_viewport().gui_get_focus_owner()
 		if (focus is LineEdit or focus is TextEdit) and e.keycode!=KEY_ESCAPE:

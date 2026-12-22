@@ -32,14 +32,12 @@ static func _campaign(check: Callable, mode: int) -> void:
 	var cases := []
 	var revisit := ""
 	var sql_night := 6 if mode==1 else 7
-	run.lab.bookmark("beam")
-	run.lab.bookmark("sql")
-	check.call(run.lab.interests==["beam"] and not run.lab.sql_visible(),"only non-staff bookmarks at opening")
+	check.call(not run.lab.sql_visible(),"no staff research at opening")
 	for day in range(1,11):
 		var lab := run.lab
 		var size := run.tasks.size()
 		var counts := [0,0,0,0,0]
-		check.call(lab.day==day and run.days.stage()==day and not run.train("index"),"daytime reservations closed")
+		check.call(lab.day==day and run.days.stage()==day and not run.train("index"),"no daytime research")
 		for task in run.tasks:
 			if task.has("staff"):
 				cases.append(task.staff)
@@ -102,15 +100,14 @@ static func _campaign(check: Callable, mode: int) -> void:
 		if day==4 and mode>0:
 			check.call(lab.profile=="beam" and run.train("verify") and run.train("decode"),"advanced reading after recommendation")
 		if day==5:
-			lab.bookmark("sql")
-			check.call(lab.sql_visible() and not run.train("sql") and lab.interests.has("sql") and "staff" in lab.events.pending,"first report reveals locked SQL")
+			check.call(lab.sql_visible() and not run.train("sql") and "staff" in lab.events.pending,"first report reveals locked SQL")
 		if day==6 and mode==2: check.call(not run.train("sql") and lab.verified_reports.size()==1,"unsent report does not qualify")
 		if day==sql_night and mode>0:
-			check.call(lab.sql_open() and "sql" in lab.events.pending and run.train("sql") and not run.train("sort") and not run.train("join"),"SQL reservation never opens its children")
+			check.call(lab.sql_open() and "sql" in lab.events.pending and run.train("sql") and not run.train("sort") and not run.train("join"),"SQL needs a subsequent report to open its children")
 		if day==sql_night+1 and mode>0:
 			check.call(lab.sql_practiced and run.train("join") and not run.train("complex") and run.train("group") and run.train("complex"),"SQL children after one deployed report")
 		if mode==0: check.call(lab.owned.is_empty() and not lab.sql_practiced and not run.train("group"),"entire opening by hand")
 		run=Checks._resume(run)
-		check.call(run.lab.owned==lab.owned and run.lab.profile==lab.profile and run.lab.plan==lab.plan and run.lab.sql_practiced==lab.sql_practiced and run.lab.events.pending==lab.events.pending and run.lab.interests==lab.interests,"restore at each research boundary")
+		check.call(run.lab.owned==lab.owned and run.lab.profile==lab.profile and run.lab.sql_practiced==lab.sql_practiced and run.lab.events.pending==lab.events.pending and run.balance_tenths()==run.earned_tenths()-lab.spent(),"restore at each research boundary")
 		check.call(run.next_day(),"advance opening day")
 	check.call(run.history.size()==60 and run.patron_totals().values().reduce(func(a,b): return a+b)==54 and cases.size()==6 and Staff.KINDS.all(func(k): return k in cases),"first cycle has 54 patron and six distinct staff requests")

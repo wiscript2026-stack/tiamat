@@ -168,9 +168,6 @@ func _act(id: String) -> void:
 			if game.PRACTICE: game.return_to_queue(); return
 			reply=game.send_reply()
 			_dialog("reply")
-		"interest":
-			game.show_interests("sql")
-			return
 		"switch":
 			if not editor: return
 			d.sql_mode=not d.sql_mode
@@ -343,7 +340,8 @@ func _manual() -> void:
 	label("%d건" % tab.rows.size(),448,265,16,SKY)
 	if editor: _button("switch",Rect2(937,245,141,41),"SQL 조회  ›",true)
 	elif not game.PRACTICE:
-		_button("interest",Rect2(885,245,193,41),"     SQL  ·  관심 등록됨" if "sql" in game.jobs.lab.interests else "     SQL  ·  관심 등록")
+		strip(Rect2(885,245,193,41),Color("0a192e"),8,EDGE)
+		label("기초 SQL 연구 필요",931,265,15,SKY,bold)
 		padlock(Vector2(909,265),SKY,.78)
 	var hint := "행을 눌러 근거를 고정하세요. 다시 누르면 해제됩니다."
 	match d.table:

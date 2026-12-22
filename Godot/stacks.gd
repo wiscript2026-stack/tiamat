@@ -102,7 +102,6 @@ func close() -> void:
 
 func _target(p: Vector2) -> String:
 	if not BOX.has_point(p) or CLOSE.has_point(p): return "close"
-	if not game.PRACTICE and not searchable and SEARCH.has_point(p): return "interest"
 	if PREV.has_point(p) and state.page>0: return "prev"
 	if NEXT.has_point(p) and state.page<_last(): return "next"
 	if SHUFFLE.has_point(p) and results.size()>PER_PAGE: return "more"
@@ -114,9 +113,6 @@ func _target(p: Vector2) -> String:
 
 func _act(key: String) -> void:
 	if key=="": return
-	if key=="interest":
-		game.show_interests("index")
-		return
 	entry.release_focus()
 	inspected=""
 	match key:
@@ -172,7 +168,6 @@ func handle(e: InputEvent) -> void:
 			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6: _act(str(e.keycode-KEY_1))
 			KEY_SLASH:
 				if searchable: entry.grab_focus()
-				elif not game.PRACTICE: game.show_interests("index")
 			KEY_TAB: _act("filter"+str(posmod(chips.find(state.stack)+1,chips.size())))
 			KEY_BACKSPACE: close()
 
@@ -191,11 +186,10 @@ func _draw() -> void:
 	label(caption,313,130,22,WHITE,bold)
 	label("%d종" % results.size(),600,131,BODY,MINT,bold)
 	if not searchable:
-		strip(SEARCH,Color("0a192e"),9,MINT if hot=="interest" else RULE)
+		strip(SEARCH,Color("0a192e"),9,RULE)
 		padlock(SEARCH.get_center(),SKY,1.14)
-		var tip := "역색인 검색  ·  2 P     /     자물쇠를 눌러 관심 등록"
+		var tip := "폐관 후 ‘역색인 검색’ 연구 필요  ·  2 P"
 		if game.PRACTICE: tip="역색인 검색 연구 전"
-		elif "index" in game.jobs.lab.interests: tip="역색인 검색  ·  관심 등록됨"
 		if "index" in game.jobs.lab.owned: tip="검색은 새로 시작하는 문의부터 사용할 수 있습니다."
 		label(tip,SEARCH.position.x,167,SMALL,SKY,ui_font,HORIZONTAL_ALIGNMENT_CENTER,SEARCH.size.x)
 	var pos := CLOSE.get_center()

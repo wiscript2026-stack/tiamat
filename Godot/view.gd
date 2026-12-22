@@ -90,12 +90,6 @@ func reply_heading(result: Dictionary, x: int, y: int, width: int) -> void:
 	label(heading,x,y,20,tint,bold)
 	label("정확도  %d%%" % result.score,x+width-214,y,18,tint,bold,HORIZONTAL_ALIGNMENT_RIGHT,214)
 
-func bookmark_icon(p: Vector2, tint: Color, filled: bool) -> void:
-	var path := PackedVector2Array([p+Vector2(-7,-10),p+Vector2(7,-10),p+Vector2(7,10),p+Vector2(0,5),p+Vector2(-7,10)])
-	if filled: draw_colored_polygon(path,tint)
-	path.append(path[0])
-	draw_polyline(path,tint,1.8,true)
-
 func padlock(p: Vector2, tint: Color, scale_factor := 1.0) -> void:
 	draw_set_transform(p,0,Vector2.ONE*scale_factor)
 	draw_arc(Vector2(0,-3),6.5,PI,TAU,24,tint,2.5,true)

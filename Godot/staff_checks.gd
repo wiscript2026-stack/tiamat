@@ -46,7 +46,7 @@ static func verify(check: Callable) -> void:
 		seen.append(task.staff)
 		check.call(run.lab.authorized and run.lab.events.pending.count("staff")==1,"one staff approval")
 		check.call(run.lab.sql_open()==(n==2),"earned reports only")
-		check.call(not run.train("sql"),"no reservations during day")
+		check.call(not run.train("sql"),"no SQL training during the day")
 		run.begin(task)
 		var solution := Staff.solution(task)
 		var d := run.note()
@@ -70,7 +70,7 @@ static func verify(check: Callable) -> void:
 		if n==1:
 			check.call(finish_day(run),"close second day")
 			check.call(run.train("sql") and not run.train("complex") and run.train("join") and not run.train("complex") and run.train("group") and run.train("complex"),"both prerequisites required")
-			check.call(run.lab.cancellation("join")==["join","complex"],"dependent SQL reservation cancellation")
+			check.call(run.lab.owned==["sql","join","group","complex"] and not run.train("join"),"SQL dependencies applied immediately and only once")
 	check.call(seen.all(func(kind):return kind in Staff.KINDS and seen.count(kind)==1) and run.lab.events.pending.count("sql")==1,"first three requests without replacement and single event")
 	var expired := example("trace",[])
 	expired.advance_response(120000)
@@ -219,7 +219,7 @@ static func _rotation(check: Callable) -> void:
 	var old := run.tasks.duplicate(true)
 	check.call(run.train("sql") and run.train("sort") and run.tasks==old,"training leaves issued tasks unchanged")
 	run=reload_run(run)
-	check.call(run.lab.plan==["sql","sort"] and run.preferred_staff.is_empty(),"practice assignment waits for deployment")
+	check.call(run.lab.owned==["sql","sort"] and run.preferred_staff==["pickup"],"new staff preference survives a night save")
 	for n in 3:
 		var task := find_report(run)
 		run.begin(task)

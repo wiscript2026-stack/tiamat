@@ -126,9 +126,6 @@ func _network() -> void:
 	_mesh(specks.commit(),stars)
 
 func handle(e: InputEvent) -> void:
-	if daily.reviewing:
-		daily.handle(e)
-		return
 	if missions.panel!=missions.Stage.INTRO:
 		if not research.opened and _contact_input(e): return
 		if research.input_event(e): return
@@ -166,11 +163,11 @@ func back() -> bool:
 		contact_hot=""
 		hover(false)
 		return true
-	return daily.back() or research.back() or missions.back()
+	return research.back() or missions.back()
 
 func _process(delta: float) -> void:
 	daily.visible=missions.panel!=missions.Stage.INTRO
-	research.visible=daily.visible and not daily.reviewing
+	research.visible=daily.visible
 	if game.settings.motion: elapsed += delta
 	_animate()
 	queue_redraw()

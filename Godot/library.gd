@@ -91,7 +91,6 @@ func _enabled(key: String) -> bool:
 	return false
 
 func _hovered(point: Vector2) -> String:
-	if not game.PRACTICE and SEARCH.has_point(point) and not _enabled("search"): return "interest"
 	if "slots" in data.skills and not task.has("kind"):
 		if Rect2(1048,787,308,36).has_point(point): return "locate"
 		if Rect2(1048,824,308,36).has_point(point): return "status"
@@ -181,9 +180,7 @@ func _change_floor(step: int) -> void:
 		plan.create_tween().tween_property(plan,"modulate:a",1.0,.19)
 
 func _activate(key: String) -> void:
-	if key=="interest" or key=="search" and not _enabled("search"):
-		if not game.PRACTICE: game.show_interests("index")
-	elif key=="map":
+	if key=="map":
 		_select(pointed.x,pointed.y)
 	elif key in ["locate","status"]:
 		tools.jump_lookup("place" if key=="locate" else "loan")
@@ -298,10 +295,10 @@ func _header() -> void:
 		label("전관 검색",862,46,BODY,MINT,bold)
 		label("/",961,46,BODY,SKY,mono)
 	else:
-		strip(SEARCH,Color("0b1b2e"),10,MINT if hot=="interest" else RULE)
+		strip(SEARCH,Color("0b1b2e"),10,RULE)
 		padlock(SEARCH.get_center(),SKY)
 		label("전관 검색",821,46,14,SKY,bold)
-		label("다음 문의" if "index" in game.jobs.lab.owned else "관심 해제" if hot=="interest" and "index" in game.jobs.lab.interests else "관심 등록" if hot=="interest" else "관심 연구" if "index" in game.jobs.lab.interests else "연구 필요",923,46,14,MINT if hot=="interest" else SKY,bold)
+		label("다음 문의" if "index" in game.jobs.lab.owned else "연구 필요",923,46,14,SKY,bold)
 	draw_circle(Vector2(1196,47),4,MINT,true,-1,true)
 	label("TM-0000",1214,46,17,SKY,mono)
 	strip(HOME,Color("193b55") if hot=="home" else Color("0c2139"),10,MINT if hot=="home" else RULE)

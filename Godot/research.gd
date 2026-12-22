@@ -19,10 +19,6 @@ var day := 0
 var recommended := false
 var sql_practiced := false
 var owned := []
-# Bookmarks and unpaid reservations are separate from the deployed skills.
-var interests := []
-var interest_book := ""
-var plan := []
 var newly_open := []
 var profile := ""
 var offered := false
@@ -52,7 +48,6 @@ func open_day(stage: int) -> void:
 	if day==2 and "index" in owned: newly_open.append("expand")
 
 # Calendar and experience gates are independent of price and prerequisites.
-# A reservation is not a deployed skill, even if its cost is fully covered.
 func gate(key: String) -> String:
 	if day==0: return ""
 	if key=="expand" and day<2: return "2일차 밤부터 연구 가능"
@@ -80,71 +75,29 @@ static func prerequisites(key: String) -> Array:
 	if key=="complex": return ["join","group"]
 	return [PARENT[key]] if key in PARENT else []
 
-func missing(key: String, reserved := []) -> Array:
-	return prerequisites(key).filter(func(k): return k not in owned and k not in reserved)
+func missing(key: String) -> Array:
+	return prerequisites(key).filter(func(k): return k not in owned)
 
-func available(key: String, funds: int, reserved := []) -> bool:
-	if key in reserved or gate(key)!="": return false
-	if key in PROFILE: return offered and profile=="" and not reserved.any(func(k): return k in PROFILE)
-	return (key in TREE or (key in SQL and sql_open())) and key not in owned and missing(key,reserved).is_empty() and funds>=COST[key]
-
-func bookmarkable(key: String) -> bool:
-	if key in PROFILE: return profile=="" and (offered or day>0)
-	if day>0 and key in SQL and not sql_visible(): return false
-	return key in COST and key not in owned
-
-func bookmark(key: String, book := "") -> void:
-	if key in interests:
-		interests.erase(key)
-		if key=="index": interest_book=""
-	elif bookmarkable(key):
-		interests.append(key)
-		if key=="index": interest_book=book
+func available(key: String, funds: int) -> bool:
+	if gate(key)!="": return false
+	if key in PROFILE: return offered and profile==""
+	return (key in TREE or (key in SQL and sql_open())) and key not in owned and missing(key).is_empty() and funds>=COST[key]
 
 func spent() -> int:
 	var total := 0
 	for key in owned: total+=COST[key]
 	return total
 
-func reserved_cost() -> int:
-	var total := 0
-	for key in plan: total+=COST.get(key,0)
-	return total
-
-func reserve(key: String, balance: int) -> bool:
-	if not available(key,balance-reserved_cost(),plan): return false
-	plan.append(key)
-	return true
-
-# Reservations are always in dependency order. Removing a parent also
-# removes descendants, including the two-parent complex SQL node.
-func cancellation(key: String) -> Array:
-	var remove := []
-	for item in plan:
-		if item==key or prerequisites(item).any(func(k): return k in remove):
-			remove.append(item)
-	return remove
-
-func cancel(key: String) -> void:
-	for item in cancellation(key): plan.erase(item)
-
-func deploy_plan(balance: int) -> void:
-	for key in plan:
-		if purchase(key,balance):
-			balance-=COST.get(key,0)
-			interests.erase(key)
-			newly_open.append_array((TREE+SQL).filter(func(k): return key in prerequisites(k) and missing(k).is_empty() and gate(k)==""))
-	plan.clear()
-	interests=interests.filter(bookmarkable)
-	if "index" not in interests: interest_book=""
-	newly_open=newly_open.filter(bookmarkable)
-
 func purchase(key: String, funds: int) -> bool:
 	if not available(key,funds): return false
 	if key in PROFILE:
 		profile=key
+		for choice in PROFILE: newly_open.erase(choice)
 	else:
 		owned.append(key)
+		newly_open.erase(key)
+		for child in TREE+SQL:
+			if key in prerequisites(child) and gate(child)=="" and missing(child).is_empty(): newly_open.append(child)
 		if key=="rag": guaranteed=true
 	return true
 
@@ -189,7 +142,7 @@ func settle(id: String, d: Dictionary, timeout: bool, closed: int, kind := 1) ->
 
 func store(cfg: ConfigFile) -> void:
 	events.store(cfg)
-	for key in ["owned","interests","interest_book","plan","newly_open","profile","guaranteed","used","low","invented","delays","unlocked","reason","authorized","staff_ids","verified_reports","sql_practiced","recent_query","template"]:
+	for key in ["owned","newly_open","profile","guaranteed","used","low","invented","delays","unlocked","reason","authorized","staff_ids","verified_reports","sql_practiced","recent_query","template"]:
 		var v = get(key)
 		cfg.set_value("research",key,v.duplicate() if v is Array else v)
 
@@ -217,9 +170,8 @@ func restore(cfg: ConfigFile, earned: int, closed: Array, tasks := []) -> void:
 	guaranteed="rag" in owned and cfg.get_value("research","guaranteed",false)==true
 	var chosen = cfg.get_value("research","profile","")
 	if offered and chosen in PROFILE: profile=chosen
-	interests=_list(cfg,"interests",TREE+SQL+PROFILE).filter(bookmarkable)
-	if "index" in interests: interest_book=str(cfg.get_value("research","interest_book",""))
-	newly_open=_list(cfg,"newly_open",TREE+SQL+PROFILE).filter(bookmarkable)
+	# Older saves only paid for completed research. Ignore any unpaid plan.
+	newly_open=_list(cfg,"newly_open",TREE+SQL+PROFILE).filter(func(k): return available(k,COST.get(k,0)))
 	low=_list(cfg,"low",closed)
 	invented=_list(cfg,"invented",closed)
 	delays=_list(cfg,"delays",closed)

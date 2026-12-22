@@ -14,7 +14,6 @@ static func verify(check: Callable) -> void:
 	var total := 0
 	var shelves := run.collection.shelves.duplicate(true)
 	var income := 0
-	run.lab.bookmark("verify")
 	for i in 30:
 		var size := run.tasks.size()
 		loads.append(size)
@@ -67,14 +66,14 @@ static func verify(check: Callable) -> void:
 			check.call(not run.train("nli") and not run.lab.offered and not run.train("beam"),"no profile before reading")
 		if i==2:
 			check.call(run.lab.offered and run.train("beam") and not run.train("top") and run.train("nli") and not run.train("verify"),"first reading unlocks one free profile and NLI")
-			run.lab.cancel("nli")
+			check.call(run.lab.owned==["nli"] and run.lab.profile=="beam" and run.balance_tenths()==income-20,"immediate changes at night")
 		if i==3:
-			check.call(run.lab.interests==["verify"] and not run.train("verify") and run.train("nli") and run.train("verify"),"bookmarks survive skipped nights and cannot bypass prerequisites")
-		if i==4: check.call(run.lab.interests.is_empty() and run.lab.owned==["nli","verify"] and run.lab.spent()==60,"deployed bookmark cleared")
+			check.call(not run.train("nli") and run.train("verify") and run.lab.spent()==60,"buy a newly unlocked child, never buy its parent twice")
+		if i==4: check.call(run.lab.owned==["nli","verify"] and run.lab.spent()==60,"no morning charge")
 		var saved := Checks._resume(run)
-		check.call(saved.exhausted() and saved.available_tenths()==run.available_tenths() and saved.lab.plan==run.lab.plan and saved.days.upcoming==run.days.upcoming,"night roundtrip")
+		check.call(saved.exhausted() and saved.balance_tenths()==run.balance_tenths() and saved.lab.owned==run.lab.owned and saved.lab.profile==run.lab.profile and saved.days.upcoming==run.days.upcoming,"night roundtrip")
 		run=saved
-		check.call(run.next_day() and run.lab.plan.is_empty() and run.balance_tenths()==income-run.lab.spent(),"exact morning debit")
+		check.call(run.next_day() and run.balance_tenths()==income-run.lab.spent(),"opening never spends more P")
 	check.call(total==180 and run.history.size()==180 and run.lab.staff_ids.size()==26,"thirty days of distinct outcomes")
 	_dates(check)
 	_old_save(check)
