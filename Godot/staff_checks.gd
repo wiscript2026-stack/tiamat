@@ -61,20 +61,25 @@ static func verify(check: Callable) -> void:
 				check.call(not run.train("sort") and "sort" not in d.skills,"purchases affect fresh reports only")
 				d.query="SELECT * FROM "+d.table
 				d.sql_mode=true
-				run.lab.template=d.query
 			run=reload_run(run)
-			check.call(run.note()==d and run.lab.owned.size()==(4 if n==2 else 0),"draft, SQL, skills and order restored")
-			if n==2: check.call(run.lab.template==d.query,"template restored")
+			check.call(run.note()==d and run.lab.owned.size()==(1 if n==2 else 0),"draft, SQL, skills and order restored")
 			Staff.pin(task,run.note(),solution.pins.front())
 			check.call(RotationChecks._solve(run),"staff resubmission accepted")
 		if n==1:
 			check.call(finish_day(run),"close second day")
-			check.call(run.train("sql") and not run.train("complex") and run.train("join") and not run.train("complex") and run.train("group") and run.train("complex"),"both prerequisites required")
-			check.call(run.lab.owned==["sql","join","group","complex"] and not run.train("join"),"SQL dependencies applied immediately and only once")
+			check.call(run.train("sql") and not run.train("join") and not run.train("complex"),"basic SQL alone until another report appears")
+	for i in 4:
+		check.call(finish_day(run),"finish deployed reports")
+		if "complex" in run.lab.visible_keys(): break
+		run.next_day()
+	check.call(run.train("join") and not run.train("complex") and run.train("group") and run.train("complex"),"both prerequisites required")
+	check.call(run.lab.owned==["sql","join","group","complex"] and not run.train("join"),"SQL dependencies applied immediately and only once")
+	run.lab.template="SELECT * FROM "+run.current().get("list",["copies"])[0]
+	check.call(reload_run(run).lab.template==run.lab.template,"template restored")
 	check.call(seen.all(func(kind):return kind in Staff.KINDS and seen.count(kind)==1) and run.lab.events.pending.count("sql")==1,"first three requests without replacement and single event")
 	var expired := example("trace",[])
 	expired.advance_response(120000)
-	check.call(expired.lab.verified_reports.is_empty() and expired.balance_tenths()==0,"unanswered timeout cannot unlock research")
+	check.call(expired.lab.visible_keys()==["sql"] and "0/2" in expired.lab.gate("sql") and expired.balance_tenths()==0,"first timeout reveals basic SQL without credit")
 	for kind in Staff.BOOK_CASES:
 		var manual := example(kind,[])
 		var q := example(kind,Lab.SQL)
@@ -99,6 +104,10 @@ static func verify(check: Callable) -> void:
 		check.call(Staff.ready(t,q.note()) and q.submit().score==100 and manual.submit().score==100 and q.reward_tenths()==manual.reward_tenths(),"equal settlement "+kind)
 	var t := example("trace",[]).current()
 	var tables: Dictionary=t.ledgers
+	for pair in [["SELECT COUNT(*) FROM scans","group"],["SELECT * FROM (SELECT * FROM scans) x","complex"]]:
+		var hidden := SQL.run(pair[0],tables,["sql"],["sql"])
+		var visible := SQL.run(pair[0],tables,["sql"],["sql",pair[1]])
+		check.call(Lab.NAMES[pair[1]] not in hidden.error and Lab.NAMES[pair[1]] in visible.error,"SQL feedback only names discovered research")
 	for query in ["SELECT * FROM scans ORDER BY barcode","SELECT * FROM copies JOIN scans ON copies.barcode=scans.barcode","SELECT count(*) FROM scans","SELECT * FROM (SELECT * FROM scans) x","SELECT * FROM scans; DELETE FROM scans","UPDATE scans","SELECT * FROM personal","SELECT missing FROM scans","SELECT * FROM scans WHERE barcode='","SELECT * FROM scans WHERE","SELECT * FROM scans WHERE barcode LIKE 'B%'"]:
 		check.call(SQL.run(query,tables,["sql"]).has("error"),"reject unavailable query "+query)
 	for pair in [
@@ -217,7 +226,8 @@ static func _rotation(check: Callable) -> void:
 		if n%6==5: check.call(Staff.KINDS.all(func(k):return k in seen.slice(n-5)),"all six without replacement")
 	check.call(finish_day(run),"finish twelfth day")
 	var old := run.tasks.duplicate(true)
-	check.call(run.train("sql") and run.train("sort") and run.tasks==old,"training leaves issued tasks unchanged")
+	check.call(run.train("sql") and not run.train("sort") and run.tasks==old,"training leaves issued tasks unchanged")
+	check.call(run.next_day() and finish_day(run) and run.train("sort"),"apply sorting after a new report")
 	run=reload_run(run)
 	check.call(run.lab.owned==["sql","sort"] and run.preferred_staff==["pickup"],"new staff preference survives a night save")
 	for n in 3:

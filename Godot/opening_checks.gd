@@ -21,8 +21,42 @@ static func verify(check: Callable) -> void:
 	check.call(schedules.size()==24,"all 24 opening calendars are possible")
 	# Repeat from actual new games, processing the newest available task
 	# first. Cover a run with no research, one on time and one delayed.
+	_discovery(check)
 	for mode in 3: _campaign(check,mode)
 	print("OPENING ",schedules.size()," calendars / manual, on-time and delayed SQL")
+
+static func _discovery(check: Callable) -> void:
+	# Same date and deck, different issued prefixes. Observing a request
+	# does not require starting, completing or purchasing anything.
+	var run := Jobs.new()
+	run.lab.day=8
+	run.tasks=[Jobs.TASKS[0],Jobs.TASKS[4],Jobs.TASKS[3],Jobs.TASKS[5]]
+	run.arrivals=[1,1,1,1]
+	run._publish()
+	check.call(run.lab.visible_keys()==["index","expand"],"a late day alone must not reveal the planned summary")
+	run.arrivals=[2,1,1,0]
+	run._publish()
+	run._publish()
+	check.call(run.lab.received==["lookup","summary"] and run.lab.visible_keys()==["index","expand","nli","rag"],"first summary reveals both paths once without an offer")
+	run.begin(run.tasks[1])
+	run.advance_response(120000)
+	check.call(run.lab.visible_keys()==["index","expand","nli","rag","top","beam"],"first timeout keeps reading and adds only approved settings")
+	check.call("title" in run.lab.received and "recommend" not in run.lab.received,"a different reading uses the same research")
+	run.begin(run.tasks[0])
+	run.advance_response(120000)
+	check.call("verify" in run.lab.visible_keys() and run.lab.gate("verify")!="","first recommendation reveals gated research before completion")
+	var fresh := Jobs.new()
+	fresh.new_run(run,7183)
+	check.call(fresh.lab.visible_keys()==["index","expand"] and fresh.lab.reviewed.is_empty(),"research discoveries stay in their own campaign")
+
+static func _legacy_copy(run: Jobs) -> Jobs:
+	var cfg := ConfigFile.new()
+	run.store(cfg)
+	for key in ["received","presented","reviewed","offered","recommended"]:
+		cfg.erase_section_key("research",key)
+	var loaded := Jobs.new()
+	loaded.restore(cfg)
+	return loaded
 
 static func _campaign(check: Callable, mode: int) -> void:
 	var run := Jobs.new()
@@ -57,6 +91,7 @@ static func _campaign(check: Callable, mode: int) -> void:
 				if day==1 and titles.size()<=2:
 					check.call(Catalog.on_floor(code,0) and Catalog.room_label(code) in task.question and run.collection.shelves[Catalog.stack(code)].find(code)<6,"guided lookup on first page")
 		if day==3:
+			check.call(Checks._resume(run).lab.visible_keys()==["index","expand"] and _legacy_copy(run).lab.visible_keys()==["index","expand"],"restore does not inspect the unissued part of day three")
 			# Force a full queue so the summary would otherwise be selectable.
 			run.arrivals=[1,3,1,0,0] if size==5 else [1,3,1,1,0,0]
 		if day==4: revisit=run.tasks[0].target
@@ -71,6 +106,7 @@ static func _campaign(check: Callable, mode: int) -> void:
 			if day<5 or (day==5 and cases.size()==1 and lab.staff_ids.is_empty()):
 				check.call(lab.authorized==queue.any(func(t): return t.has("staff")),"authorize at first staff arrival")
 			if day==3 and not lab.offered:
+				check.call(lab.reading_seen()==queue.any(func(t): return t.get("kind")==2) and "summary" not in lab.received,"only public titles reveal the reading branch")
 				check.call(not queue.any(func(t): return t.get("kind")==3),"summary held until title closes")
 			var task: Dictionary=queue.back()
 			run.begin(task)
@@ -89,6 +125,8 @@ static func _campaign(check: Callable, mode: int) -> void:
 				check.call(false,"opening solve "+task.id)
 				return
 		check.call(lab.offered==(day>=3) and lab.recommended==(day>=4),"reading milestones persist")
+		if day<=2: check.call(lab.visible_keys()==["index","expand"],"no hints about later work on lookup days")
+		if day==3: check.call(lab.visible_keys()==["index","expand","nli","rag","top","beam"],"summary shares the two reading roots")
 		if day==1:
 			check.call(run.earned_tenths()==100 and not run.train("nli") and not run.train("top") and not run.train("rag"),"only indexing on first night")
 			if mode>0: check.call(run.train("index") and not run.train("expand"),"cannot chain before its day")
@@ -105,9 +143,17 @@ static func _campaign(check: Callable, mode: int) -> void:
 		if day==sql_night and mode>0:
 			check.call(lab.sql_open() and "sql" in lab.events.pending and run.train("sql") and not run.train("sort") and not run.train("join"),"SQL needs a subsequent report to open its children")
 		if day==sql_night+1 and mode>0:
-			check.call(lab.sql_practiced and run.train("join") and not run.train("complex") and run.train("group") and run.train("complex"),"SQL children after one deployed report")
+			check.call(lab.sql_practiced and run.train("join") and not run.train("complex") and "sort" in lab.visible_keys() and "complete" in lab.visible_keys(),"new SQL report recognizes earlier manual work")
+		if mode>0 and day>sql_night:
+			var totals := "buy" in cases or "monthly" in cases
+			check.call(("group" in lab.visible_keys())==totals and ("complex" in lab.visible_keys())==totals,"no aggregation or joint node without a matching report")
+			if not totals: check.call(not run.train("group"),"hidden purchase rejected")
+			elif "group" not in lab.owned: check.call(run.train("group") and run.train("complex"),"complex research needs both branches")
 		if mode==0: check.call(lab.owned.is_empty() and not lab.sql_practiced and not run.train("group"),"entire opening by hand")
+		var legacy := _legacy_copy(run)
+		check.call(legacy.lab.owned==lab.owned and legacy.lab.profile==lab.profile and legacy.balance_tenths()==run.balance_tenths() and legacy.lab.visible_keys()==lab.visible_keys(),"migrate v0.16 purchases and discoveries on night %d" % day)
 		run=Checks._resume(run)
+		check.call(run.lab.received==lab.received and run.lab.visible_keys()==lab.visible_keys(),"same discovered branches across night save")
 		check.call(run.lab.owned==lab.owned and run.lab.profile==lab.profile and run.lab.sql_practiced==lab.sql_practiced and run.lab.events.pending==lab.events.pending and run.balance_tenths()==run.earned_tenths()-lab.spent(),"restore at each research boundary")
 		check.call(run.next_day(),"advance opening day")
 	check.call(run.history.size()==60 and run.patron_totals().values().reduce(func(a,b): return a+b)==54 and cases.size()==6 and Staff.KINDS.all(func(k): return k in cases),"first cycle has 54 patron and six distinct staff requests")

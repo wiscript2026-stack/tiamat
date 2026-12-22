@@ -36,6 +36,7 @@ const TASKS := [
 var tasks: Array = TASKS
 var collection := Collection.new()
 var arrivals := []
+var announced := 0
 const STAFF_PRACTICE := {"sort":"pickup","join":"issues","group":"monthly"}
 var preferred_staff := []
 const Days := preload("res://operating_days.gd")
@@ -70,6 +71,15 @@ func new_run(prior, seed_value: int) -> void:
 	var order := Rotation.new(days.stage()).build(collection,prior.tasks,prior.issued(),seed_value,prior.collection.shelves,days.draw(rng))
 	tasks=order.tasks
 	arrivals=order.arrivals
+	_publish()
+
+# Publish only the new prefix when the queue grows, even if a later request
+# finishes first. Buying SQL at night must never reclassify today's reports.
+func _publish() -> void:
+	var count := issued()
+	while announced<count:
+		lab.receive(tasks[announced],"sql" in lab.owned)
+		announced+=1
 
 func rotating() -> bool:
 	return not arrivals.is_empty()
@@ -130,6 +140,8 @@ func next_day() -> bool:
 	done.clear()
 	departed.clear()
 	timed_out.clear()
+	announced=0
+	_publish()
 	return true
 
 func is_closed(index: int) -> bool:
@@ -144,7 +156,7 @@ func balance_tenths() -> int:
 	return earned_tenths()-lab.spent()
 
 func train(key: String) -> bool:
-	if not exhausted() or not lab.purchase(key,balance_tenths()): return false
+	if not exhausted() or key not in lab.visible_keys() or not lab.purchase(key,balance_tenths()): return false
 	if key in STAFF_PRACTICE: preferred_staff.append(STAFF_PRACTICE[key])
 	return true
 
@@ -176,9 +188,7 @@ func _settle(data: Dictionary, solved: bool) -> void:
 	receipt={"task":task,"reward":reward_tenths(),"solved":solved,"requests":data.requests}
 	if task.has("staff"): lab.record_report(task.id,data.best_verified>0)
 	lab.settle(task.id,data,active in timed_out,history.size()+closed_count(),task.get("kind",1))
-	if lab.staff_ids.is_empty() and pending().any(func(t): return t.has("staff")) and not lab.authorized:
-		lab.authorized=true
-		lab.events.post("staff")
+	_publish()
 
 func pending() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
@@ -194,6 +204,7 @@ func accept() -> void:
 	if not can_accept(): return
 	if more: reading_open=true
 	else: more=true
+	_publish()
 
 func is_reading() -> bool:
 	return current().has("kind")
@@ -204,6 +215,7 @@ func is_staff() -> bool:
 func begin(task: Dictionary) -> void:
 	var index := tasks.find(task)
 	if index<0 or index>=issued() or is_closed(index): return
+	_publish()
 	active=index
 	if not notes.has(task.id):
 		notes[task.id] = _new_note()
@@ -454,7 +466,10 @@ func restore(cfg: ConfigFile) -> void:
 	for i in tasks.size():
 		if is_closed(i): closed_ids.append(tasks[i].id)
 	lab.day=days.stage()
-	lab.restore(cfg,earned_tenths(),closed_ids,tasks)
+	announced=issued()
+	lab.restore(cfg,earned_tenths(),closed_ids,tasks.slice(0,announced))
+	for i in announced:
+		lab.receive(tasks[i],"sql" in lab.owned and not exhausted())
 	var preferences = cfg.get_value("run","preferred_staff",[])
 	if preferences is Array:
 		for kind in preferences:

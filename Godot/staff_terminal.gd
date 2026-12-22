@@ -51,7 +51,7 @@ func _edited() -> void:
 func execute() -> void:
 	if not editor or not d.sql_mode or mode!="": return
 	d.query=editor.text.left(Staff.MAX_QUERY)
-	results=SQL.run(editor.text,task.ledgers,d.skills)
+	results=SQL.run(editor.text,task.ledgers,d.skills,game.jobs.lab.visible_keys())
 	feedback=results.get("error","")
 	page=0
 	col_page=0

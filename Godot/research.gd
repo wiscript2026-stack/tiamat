@@ -19,7 +19,14 @@ var day := 0
 var recommended := false
 var sql_practiced := false
 var owned := []
-var newly_open := []
+# Only public arrivals count. Keep the reason for a branch separately from
+# completion, the purchase gates and the current day's generated deck.
+const READING := ["title","summary","recommend"]
+const REPORTS := ["trace","merge","buy","pickup","issues","monthly"]
+const RECEIPTS := ["lookup","sql_report"]+READING+REPORTS
+var received := []
+var presented := []
+var reviewed := []
 var profile := ""
 var offered := false
 var guaranteed := false
@@ -40,36 +47,76 @@ var recent_query := ""
 func sql_open() -> bool:
 	return verified_reports.size()>=2
 
+func _remember(kind: String) -> void:
+	if kind not in received: received.append(kind)
+
+func receive(task: Dictionary, deployed: bool) -> void:
+	if task.has("staff"):
+		_remember(task.staff)
+		if deployed: _remember("sql_report")
+		if not authorized:
+			authorized=true
+			events.post("staff")
+	elif task.has("kind"):
+		_remember(READING[task.kind-2])
+	else:
+		_remember("lookup")
+
+func reading_seen() -> bool:
+	return READING.any(func(t): return t in received)
+
 func sql_visible() -> bool:
-	return sql_open() or (day>0 and authorized)
+	return "sql" in owned or REPORTS.any(func(t): return t in received)
+
+# Derive the entire graph once from a single whitelist, including previews,
+# navigation and purchases. Old saves always retain their purchased nodes.
+func visible_keys() -> Array:
+	var keys := []
+	if "lookup" in received: keys.append_array(["index","expand"])
+	if reading_seen():
+		keys.append_array(["nli","rag"])
+		if "recommend" in received: keys.append_array(["verify","decode"])
+		if offered: keys.append_array(PROFILE)
+	if sql_visible():
+		keys.append("sql")
+		if "sql_report" in received:
+			if "trace" in received or "pickup" in received: keys.append("sort")
+			if "merge" in received or "issues" in received: keys.append("join")
+			if "buy" in received or "monthly" in received: keys.append("group")
+			keys.append("complete")
+	for k in owned:
+		if k not in keys: keys.append(k)
+	if "join" in keys and "group" in keys and "complex" not in keys: keys.append("complex")
+	if profile!="" and profile not in keys: keys.append_array(PROFILE)
+	return keys
+
+func is_new(key: String) -> bool:
+	return key not in reviewed and key not in owned and (key not in PROFILE or profile=="")
 
 func open_day(stage: int) -> void:
 	day=stage
-	if day==2 and "index" in owned: newly_open.append("expand")
 
 # Calendar and experience gates are independent of price and prerequisites.
 func gate(key: String) -> String:
+	if key=="sql" and not sql_open(): return "유효한 근거를 보낸 의뢰  %d/2" % verified_reports.size()
 	if day==0: return ""
 	if key=="expand" and day<2: return "2일차 밤부터 연구 가능"
 	if (key in ["nli","rag"] or key in PROFILE) and not offered:
 		return "3일차 밤부터 연구 가능" if day<3 else "첫 도서 열람 종료 후 개방"
 	if key in ["verify","decode"] and not recommended:
 		return "4일차 밤부터 연구 가능" if day<4 else "첫 도서 추천 종료 후 개방"
-	if key=="sql" and not sql_open(): return "사서 의뢰 2건에 근거 제출 필요"
 	if key in SQL and key!="sql" and not sql_practiced: return "기초 SQL 적용 후 사서 의뢰 1건 종료 필요"
 	return ""
 
 func record_report(id: String, verified: bool) -> void:
 	if id in staff_ids: return
 	staff_ids.append(id)
-	if day>0 and "sql" in owned and not sql_practiced:
+	if "sql" in owned and not sql_practiced:
 		sql_practiced=true
-		newly_open.append_array(SQL.filter(func(k): return k!="sql" and missing(k).is_empty()))
 	if verified and not sql_open():
 		verified_reports.append(id)
 		if sql_open():
 			events.post("sql")
-			newly_open.append("sql")
 
 static func prerequisites(key: String) -> Array:
 	if key=="complex": return ["join","group"]
@@ -92,12 +139,8 @@ func purchase(key: String, funds: int) -> bool:
 	if not available(key,funds): return false
 	if key in PROFILE:
 		profile=key
-		for choice in PROFILE: newly_open.erase(choice)
 	else:
 		owned.append(key)
-		newly_open.erase(key)
-		for child in TREE+SQL:
-			if key in prerequisites(child) and gate(child)=="" and missing(child).is_empty(): newly_open.append(child)
 		if key=="rag": guaranteed=true
 	return true
 
@@ -128,11 +171,8 @@ func settle(id: String, d: Dictionary, timeout: bool, closed: int, kind := 1) ->
 	if timeout and not id in delays: delays.append(id)
 	if day>0 and kind==4 and not recommended:
 		recommended=true
-		newly_open.append_array(["verify","decode"].filter(func(k): return missing(k).is_empty()))
 	if not offered and (closed>=2 if day==0 else kind>=2):
 		offered=true
-		if day>0: newly_open.append_array(["nli","rag"])
-		newly_open.append_array(PROFILE)
 		events.post("offer")
 	if closed<3: return
 	if "slots" not in unlocked and (low.size()>=2 or delays.size()>=2):
@@ -142,7 +182,7 @@ func settle(id: String, d: Dictionary, timeout: bool, closed: int, kind := 1) ->
 
 func store(cfg: ConfigFile) -> void:
 	events.store(cfg)
-	for key in ["owned","newly_open","profile","guaranteed","used","low","invented","delays","unlocked","reason","authorized","staff_ids","verified_reports","sql_practiced","recent_query","template"]:
+	for key in ["owned","received","presented","reviewed","offered","recommended","profile","guaranteed","used","low","invented","delays","unlocked","reason","authorized","staff_ids","verified_reports","sql_practiced","recent_query","template"]:
 		var v = get(key)
 		cfg.set_value("research",key,v.duplicate() if v is Array else v)
 
@@ -154,15 +194,39 @@ static func _list(cfg: ConfigFile, key: String, valid: Array) -> Array:
 			if v in valid and v not in values: values.append(v)
 	return values
 
+# Before v0.17 only completed days, report IDs and the last staff case
+# survived rotation. Use guaranteed *past* work, never today's future cards.
+func _migrate_receipts(tasks: Array) -> void:
+	if day>1: _remember("lookup")
+	if day>3:
+		_remember("title")
+		_remember("summary")
+	if day>4: _remember("recommend")
+	if day>5: _remember("trace")
+	if day>6: _remember("merge")
+	if day>7: _remember("pickup")
+	if day>10 or (day==10 and tasks.any(func(t): return t.has("staff"))):
+		for kind in REPORTS: _remember(kind)
+	if not staff_ids.is_empty():
+		for t in tasks:
+			if t.get("previous_staff") in REPORTS: _remember(t.previous_staff)
+	if sql_practiced: _remember("sql_report")
+
 func restore(cfg: ConfigFile, earned: int, closed: Array, tasks := []) -> void:
-	# The opening requires each milestone before closing its day, so no
-	# extra completion flags are needed for past readings or recommendations.
-	offered=closed.size()>=2 if day==0 else day>3 or (day==3 and tasks.any(func(t): return t.get("kind")==2 and t.id in closed))
-	recommended=day>4 or (day==4 and tasks.any(func(t): return t.get("kind")==4 and t.id in closed))
+	var migrated := not cfg.has_section_key("research","received")
+	received=_list(cfg,"received",RECEIPTS)
+	presented=_list(cfg,"presented",TREE+SQL+PROFILE)
+	reviewed=_list(cfg,"reviewed",presented)
+	offered=cfg.get_value("research","offered",false)==true
+	recommended=cfg.get_value("research","recommended",false)==true
+	if migrated:
+		offered=closed.size()>=2 if day==0 else day>3 or tasks.any(func(t): return t.has("kind") and t.id in closed)
+		recommended=day>4 or tasks.any(func(t): return t.get("kind")==4 and t.id in closed)
 	staff_ids=_list(cfg,"staff_ids",closed)
 	verified_reports=_list(cfg,"verified_reports",staff_ids)
-	sql_practiced=day>=7 and staff_ids.size()>=3 and cfg.get_value("research","sql_practiced",false)==true
+	sql_practiced=staff_ids.size()>=3 and cfg.get_value("research","sql_practiced",false)==true
 	authorized=cfg.get_value("research","authorized",false)==true or not staff_ids.is_empty()
+	if migrated: _migrate_receipts(tasks)
 	for key in _list(cfg,"owned",TREE+SQL):
 		purchase(key,earned-spent())
 	if "complete" in owned: recent_query=str(cfg.get_value("research","recent_query","")).left(1800)
@@ -170,8 +234,6 @@ func restore(cfg: ConfigFile, earned: int, closed: Array, tasks := []) -> void:
 	guaranteed="rag" in owned and cfg.get_value("research","guaranteed",false)==true
 	var chosen = cfg.get_value("research","profile","")
 	if offered and chosen in PROFILE: profile=chosen
-	# Older saves only paid for completed research. Ignore any unpaid plan.
-	newly_open=_list(cfg,"newly_open",TREE+SQL+PROFILE).filter(func(k): return available(k,COST.get(k,0)))
 	low=_list(cfg,"low",closed)
 	invented=_list(cfg,"invented",closed)
 	delays=_list(cfg,"delays",closed)

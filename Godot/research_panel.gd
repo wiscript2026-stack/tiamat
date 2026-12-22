@@ -15,12 +15,15 @@ const SKY := Color("a6c9e8")
 const GOLD := Color("ffd395")
 const LINE := Color("345779")
 const INK := Color("062639")
-const KEYS := Lab.TREE + Lab.PROFILE
-const BRANCH := Rect2(575,92,325,48)
-const SQL_CENTERS := [Vector2(283,450),Vector2(283,263),Vector2(283,642),
-	Vector2(550,330),Vector2(550,570),Vector2(798,450)]
-const CENTERS := [Vector2(403,287),Vector2(608,287),Vector2(403,462),Vector2(608,462),
-	Vector2(403,637),Vector2(608,637),Vector2(818,324),Vector2(818,589)]
+var options := []
+var centers := {}
+var branches := {}
+var sql_detail := false
+var has_detail := false
+var branch_button := Rect2()
+var reveal := 0.0
+var fresh_nodes := []
+var initial_badge := ""
 const DATA := {
 	"sql":["Structured Query Language","직접 조회"],
 	"sort":["Filtering & Sorting","조건 · 정렬"],
@@ -29,7 +32,7 @@ const DATA := {
 	"group":["Aggregation","그룹별 계산"],
 	"complex":["Common Table Expressions","결과 재사용"],
 	"index":["Inverted Index","전관 검색"],
-	"expand":["Query Expansion","대목 검색"],
+	"expand":["Query Expansion","확장 검색"],
 	"nli":["Natural Language Inference","원문 대조"],
 	"verify":["Fact Verification","검토 알림"],
 	"rag":["Retrieval-Augmented Generation","후보 보완"],
@@ -46,7 +49,7 @@ var help_open := false
 var preview := preload("res://research_preview.gd").new()
 var feedback := ""
 var lock_hint := 0.0
-var seen := []
+var review_changed := false
 
 func start(controller) -> void:
 	super.start(controller)
@@ -55,10 +58,68 @@ func start(controller) -> void:
 	preview.start(controller)
 	preview.closed.connect(back)
 
+# These positions are shared by drawing, hit testing and keyboard focus.
+# There are no cells, input targets or reserved lanes for future requests.
+func _layout(detail: bool) -> void:
+	centers.clear()
+	branches.clear()
+	branch_button=Rect2()
+	sql_detail=detail and has_detail
+	if sql_detail:
+		branch_button=Rect2(590,92,290,48)
+		centers.sql=Vector2(550,237)
+		var children := ["sort","join","group","complete"].filter(func(k): return k in options)
+		for i in children.size():
+			centers[children[i]]=Vector2(550+(i-(children.size()-1)*.5)*178,444)
+		if "complex" in options:
+			centers.complex=Vector2((centers.join.x+centers.group.x)*.5,646)
+		return
+	var lanes := []
+	for group in [["도서 조회","index"],["도서 열람","nli","rag"],["사서 전산","sql"]]:
+		var roots: Array=group.slice(1).filter(func(k): return k in options)
+		if roots.is_empty(): continue
+		branches[group[0]]=roots
+		lanes.append_array(roots)
+	var hyper := "top" in options
+	var step := 178 if lanes.size()==4 else 218
+	for i in lanes.size():
+		var key: String=lanes[i]
+		var x := 550+(i-(lanes.size()-1)*.5)*step
+		centers[key]=Vector2(x,358 if hyper else 386)
+		for child in ["expand","verify","decode"]:
+			if child in options and Lab.PARENT[child]==key:
+				centers[child]=Vector2(x,542 if hyper else 603)
+		if key=="sql" and has_detail:
+			branch_button=Rect2(x-78,465,156,44)
+	if hyper:
+		centers.top=Vector2(461,689)
+		centers.beam=Vector2(711,689)
+
+func _present(detail: bool) -> void:
+	_layout(detail)
+	fresh_nodes=centers.keys().filter(func(k): return k not in lab.presented)
+	if not fresh_nodes.is_empty():
+		lab.presented.append_array(fresh_nodes)
+		review_changed=true
+	reveal=.65 if game.settings.motion and not fresh_nodes.is_empty() else 0.0
+
+func _first() -> String:
+	var balance: int=game.jobs.balance_tenths()
+	var first_time := options.filter(func(k): return k not in lab.presented)
+	for group in [first_time,options.filter(lab.is_new),options]:
+		if group.is_empty(): continue
+		for key in group:
+			if lab.available(key,balance): return key
+		return group.front()
+	return options.front()
+
 func _select(key: String) -> void:
+	if key not in centers: return
+	initial_badge=""
 	selected=key
-	for id in lab.newly_open:
-		if (id in Lab.SQL)==(key in Lab.SQL) and id not in seen: seen.append(id)
+	if lab.is_new(key):
+		lab.reviewed.append(key)
+		review_changed=true
 	preview.prepare(key)
 	feedback=""
 
@@ -67,12 +128,14 @@ func back() -> bool:
 	if preview.active: preview.prepare(selected)
 	elif confirm: confirm=false
 	elif help_open: help_open=false
+	elif sql_detail:
+		_present(false)
+		_select("sql")
 	else:
 		opened=false
 		preview.clear()
-		if not seen.is_empty():
-			for id in seen: lab.newly_open.erase(id)
-			seen.clear()
+		if review_changed:
+			review_changed=false
 			game.save()
 		game.page.daily.queue_redraw()
 	preview.visible=opened
@@ -92,7 +155,7 @@ func _locked(key: String) -> bool:
 	return not lab.missing(key).is_empty()
 
 func _can_buy() -> bool:
-	return game.jobs.exhausted() and lab.available(selected,game.jobs.balance_tenths())
+	return selected in centers and game.jobs.exhausted() and lab.available(selected,game.jobs.balance_tenths())
 
 func _hit(p: Vector2) -> String:
 	if not opened:
@@ -103,20 +166,23 @@ func _hit(p: Vector2) -> String:
 		if not PROMPT.has_point(p): return "close"
 		if APPROVE.has_point(p): return "approve"
 		return ""
-	if help_open: return "close" if not GUIDE.has_point(p) else ""
+	if help_open: return "close" if not _guide_box().has_point(p) else ""
 	if CLOSE.has_point(p) or not BOX.has_point(p): return "close"
 	if HELP.has_point(p): return "help"
-	if lab.sql_visible() and BRANCH.has_point(p): return "branch"
-	var keys := Lab.SQL if selected in Lab.SQL else KEYS
-	var centers := SQL_CENTERS if selected in Lab.SQL else CENTERS
-	for i in keys.size():
-		var d: Vector2=p-centers[i]
-		if absf(d.x)<=54 and absf(d.y)<=54 or absf(d.x)<=78 and d.y>54 and d.y<=86: return keys[i]
+	if branch_button.has_point(p): return "branch"
+	for key in centers:
+		var d: Vector2=p-centers[key]
+		if key in Lab.PROFILE:
+			if Rect2(-43,-46,191,92).has_point(d): return key
+		elif absf(d.x)<=49 and absf(d.y)<=49 or absf(d.x)<=83 and d.y>49 and d.y<=80: return key
 	if DEMO.has_point(p) or preview.THUMB.has_point(p): return "demo"
 	if _can_buy() and ACTION.has_point(p): return "buy"
 	return ""
 
 func _process(delta: float) -> void:
+	if opened and reveal>0:
+		reveal=maxf(0.0,reveal-delta)
+		queue_redraw()
 	if lock_hint>0:
 		lock_hint=maxf(0.0,lock_hint-delta)
 		if lock_hint==0: queue_redraw()
@@ -128,16 +194,19 @@ func _act(key: String, double := false) -> void:
 				lock_hint=2.0
 				queue_redraw()
 				return
+			options=lab.visible_keys()
+			if options.is_empty(): return
 			opened=true
-			var options := KEYS+Lab.SQL if lab.sql_visible() else KEYS
-			var first := "index"
-			for candidate in options:
-				if lab.available(candidate,game.jobs.balance_tenths()):
-					first=candidate
-					break
+			has_detail=options.any(func(k): return k in Lab.SQL and k!="sql")
+			var first := _first()
+			_present(first in Lab.SQL and first!="sql")
+			var new_focus := lab.is_new(first)
 			_select(first)
+			if new_focus: initial_badge=first
 		"branch":
-			if lab.sql_visible(): _select("index" if selected in Lab.SQL else "sql")
+			if not has_detail: return
+			_present(not sql_detail)
+			_select("sql")
 		"close","cancel":
 			back()
 			return
@@ -151,6 +220,7 @@ func _act(key: String, double := false) -> void:
 			confirm=false
 			preview.show()
 			if game.jobs.train(selected):
+				initial_badge=""
 				game.save()
 				game.page.daily.queue_redraw()
 				feedback="설정을 적용했습니다." if selected in Lab.PROFILE else "연구 완료  ·  TM-0000에 적용했습니다."
@@ -160,7 +230,7 @@ func _act(key: String, double := false) -> void:
 				queue_redraw()
 				return
 		_:
-			if key not in KEYS and not (lab.sql_visible() and key in Lab.SQL): return
+			if key not in centers: return
 			_select(key)
 			if double and _can_buy(): confirm=true
 	preview.visible=opened and not confirm and not help_open
@@ -169,29 +239,35 @@ func _act(key: String, double := false) -> void:
 	queue_redraw()
 
 func _navigate(code: Key) -> void:
-	if code==KEY_D and lab.sql_visible():
+	if code==KEY_D and has_detail:
 		_act("branch")
 		return
-	if selected in Lab.SQL:
-		var n := Lab.SQL.find(selected)
-		var moves := [[1,2,0,3],[1,0,1,3],[0,2,2,4],[3,4,0,5],[3,4,0,5],[3,4,3,5]]
-		var direction := [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT].find(code)
-		if direction>=0: _act(Lab.SQL[moves[n][direction]])
-		elif code==KEY_TAB: _act(Lab.SQL[(n+1)%Lab.SQL.size()])
+	var keys := centers.keys()
+	if code==KEY_TAB:
+		_act(keys[(keys.find(selected)+1)%keys.size()])
 		return
-	var i := KEYS.find(selected)
-	var next := i
-	match code:
-		KEY_TAB: next=(i+1)%KEYS.size()
-		KEY_UP,KEY_DOWN:
-			var step := -2 if code==KEY_UP else 2
-			next=posmod(i+step,6) if i<6 else 13-i
-		KEY_LEFT:
-			if i>=6: next=1 if i==6 else 5
-			elif i%2==1: next=i-1
-		KEY_RIGHT:
-			if i<6: next=i+1 if i%2==0 else 6 if i<4 else 7
-	if next!=i: _act(KEYS[next])
+	if code not in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]: return
+	if code==KEY_DOWN and selected=="sql" and not sql_detail and has_detail:
+		_act("branch")
+		return
+	var origin: Vector2=centers[selected]
+	var best := ""
+	var score := INF
+	for target in keys:
+		var delta: Vector2=centers[target]-origin
+		var distance: float
+		if code in [KEY_LEFT,KEY_RIGHT]:
+			if delta.x*(-1 if code==KEY_LEFT else 1)<=0 or absf(delta.y)>200: continue
+			distance=absf(delta.x)+absf(delta.y)*2
+		else:
+			if delta.y*(-1 if code==KEY_UP else 1)<=0: continue
+			var linked: bool=target in Lab.prerequisites(selected) or selected in Lab.prerequisites(target)
+			if not linked and target not in Lab.PROFILE and selected not in Lab.PROFILE: continue
+			distance=absf(delta.x)+absf(delta.y)+(0 if linked else 900)
+		if distance<score:
+			score=distance
+			best=target
+	if best!="": _act(best)
 
 func input_event(e: InputEvent) -> bool:
 	if preview.active:
@@ -265,13 +341,7 @@ func _draw() -> void:
 	strip(BOX,Color("081a32"),19,Color("4078a1"))
 	mark(Vector2(203,116),.79,MINT)
 	label("모델 연구",239,115,25,WHITE,bold)
-	label("TM-0000",376,116,17,SKY,mono)
-	if lab.sql_visible():
-		strip(BRANCH,Color("13435a") if hot=="branch" else Color("0c3046"),10,MINT if hot=="branch" else LINE)
-		label("‹  기본 연구로 돌아가기" if selected in Lab.SQL else "데이터베이스 질의  ›",594,116,17,MINT,bold)
-		keycap("D","",849,116,SKY)
-		if lab.newly_open.any(func(k): return (k in Lab.SQL)!=(selected in Lab.SQL)):
-			draw_circle(Vector2(894,96),5,GOLD,true,-1,true)
+	if sql_detail: label("사서 전산",382,116,16,SKY,bold)
 	budget_icon(Vector2(1043,116),MINT)
 	label("사용 가능 예산",1068,115,BODY,SKY)
 	label("%.1f P" % (game.jobs.balance_tenths()/10.0),1173,115,20,MINT,mono,HORIZONTAL_ALIGNMENT_RIGHT,105)
@@ -282,7 +352,7 @@ func _draw() -> void:
 	for y in [164,754]: draw_line(Vector2(187,y),Vector2(1411,y),Color(LINE,.7))
 	_tree()
 	_detail()
-	keycap("Esc","닫기",189,793,SKY)
+	keycap("Esc","전체" if sql_detail else "닫기",189,793,SKY)
 	keycap("← ↑ ↓ →","이동",304,793,SKY)
 	keycap("Enter","연구 확인",449,793,SKY)
 	label("아이콘을 더블클릭하면 확인창이 열립니다.",618,793,SMALL,SKY)
@@ -292,57 +362,76 @@ func _draw() -> void:
 	if confirm: _prompt()
 
 func _tree() -> void:
-	var sql := selected in Lab.SQL
-	var count := lab.owned.filter(func(k): return (k in Lab.SQL)==sql).size()
-	label("사서 업무" if sql else "파라미터",189,199,16,MINT,bold)
-	for i in 6:
-		strip(Rect2(283+i*18,196,14,6),MINT if i<count else LINE,3)
-	label("%d / 6" % count,405,199,15,SKY,mono)
-	if sql:
+	draw_line(Vector2(930,188),Vector2(930,729),LINE)
+	if sql_detail:
 		_sql_tree()
-		return
-	label("하이퍼파라미터",714,199,16,GOLD,bold,HORIZONTAL_ALIGNMENT_CENTER,208)
-	draw_line(Vector2(930,196),Vector2(930,719),LINE)
-	var root := Vector2(227,462)
-	draw_line(root,root+Vector2(76,0),MINT,2,true)
-	draw_circle(root,38,Color("102f47"),true,-1,true)
-	draw_circle(root,38,Color("4382a1"),false,1.5,true)
-	draw_circle(root,31,Color("23546a"),false,1.0,true)
-	mark(root,.86,MINT)
-	label("TM-0000",174,523,16,SKY,mono,HORIZONTAL_ALIGNMENT_CENTER,106)
-	for row in 3:
-		var p: Vector2=CENTERS[2*row]
-		var active: bool=Lab.TREE[2*row] in lab.owned
-		var line := MINT if active else Color("497da0")
-		stroke([Vector2(303,462),Vector2(303,p.y),p-Vector2(50,0)],Color("5b9eb4"),2)
-		draw_circle(Vector2(303,p.y),4,MINT if active else SKY,true,-1,true)
-		draw_line(p+Vector2(49,0),p+Vector2(155,0),line,2,true)
-		arrow(p+Vector2(134,0),line)
-		label(["자료 검색","근거 검증","응답 생성"][row],p.x+51,p.y-19,14,SKY,bold,HORIZONTAL_ALIGNMENT_CENTER,103)
-	# The company grants one independent choice, never a prerequisite for a paid path.
-	draw_dashed_line(Vector2(818,416),Vector2(818,530),Color(GOLD,.6),1.5,5)
-	strip(Rect2(759,449,118,34),Color("302d37"),17,Color(GOLD,.56))
-	label("선택 완료" if lab.profile!="" else "하나 선택" if lab.offered else "승인 대기",759,465,14,GOLD,bold,HORIZONTAL_ALIGNMENT_CENTER,118)
-	for i in KEYS.size(): _tile(KEYS[i],CENTERS[i])
+	else:
+		_overview()
+	if has_detail:
+		var color := WHITE if hot=="branch" else MINT
+		strip(branch_button,Color("103249"),10,color if hot=="branch" else LINE)
+		var p := branch_button.position
+		label("‹   전체 연구로 돌아가기" if sql_detail else "세부 연구  ›",p.x+15,branch_button.get_center().y,16,color,bold)
+		keycap("D","",branch_button.end.x-54,branch_button.get_center().y,SKY)
+		if not sql_detail and options.any(func(k): return k in Lab.SQL and k!="sql" and lab.is_new(k)):
+			draw_circle(branch_button.end-Vector2(4,branch_button.size.y-4),5,GOLD,true,-1,true)
+	for key in centers: _tile(key,centers[key])
+
+func _glow(key: String, base: Color) -> Color:
+	if reveal<=0 or key not in fresh_nodes: return base
+	return base.lerp(WHITE,.75*sin(PI*reveal/.65))
+
+func _down(p: Vector2, color: Color) -> void:
+	stroke([p+Vector2(-5,-5),p,p+Vector2(5,-5)],color,2)
+
+func _overview() -> void:
+	var hyper := "top" in centers
+	var title_y := 257 if hyper else 269
+	var root := Vector2(550,201)
+	for title in branches:
+		var roots: Array=branches[title]
+		var x: float=(centers[roots.front()].x+centers[roots.back()].x)*.5
+		var tint := _glow(roots.front(),Color("4788aa"))
+		stroke([root,Vector2(550,231),Vector2(x,231),Vector2(x,title_y)],tint,1.7)
+		for key in roots:
+			var point: Vector2=centers[key]-Vector2(0,47)
+			var y := title_y+29
+			stroke([Vector2(x,title_y),Vector2(x,y),Vector2(point.x,y),point],tint,1.7)
+		strip(Rect2(x-70,title_y-17,140,34),Color("103452"),16,tint)
+		label(title,x-70,title_y,16,WHITE,bold,HORIZONTAL_ALIGNMENT_CENTER,140)
+	strip(Rect2(463,181,174,40),Color("0a263d"),12,Color("428b94"))
+	mark(Vector2(493,201),.46,MINT)
+	label("TM-0000",518,201,18,MINT,mono)
+	for key in ["expand","verify","decode"]:
+		if key not in centers: continue
+		var parent: String=Lab.PARENT[key]
+		var color := _glow(key,MINT if _active(parent) else Color("4a7594"))
+		var end: Vector2=centers[key]-Vector2(0,54)
+		draw_line(centers[parent]+Vector2(0,82),end,color,2,true)
+		_down(end,color)
+	if hyper:
+		draw_line(Vector2(190,633),Vector2(897,633),LINE)
+		label("하이퍼파라미터",193,674,17,GOLD,bold)
+		label("하나 선택" if lab.profile=="" else "선택 완료",193,703,15,SKY)
 
 func _sql_tree() -> void:
-	draw_line(Vector2(930,196),Vector2(930,719),LINE)
-	label("데이터베이스 질의",693,199,17,MINT,bold,HORIZONTAL_ALIGNMENT_CENTER,205)
-	var ink := MINT if "sql" in lab.owned else LINE
-	for i in [1,2]:
-		var node: Vector2=SQL_CENTERS[i]
-		stroke([Vector2(233,450),Vector2(193,450),Vector2(193,node.y),node-Vector2(50,0)],ink)
-		arrow(node-Vector2(69,0),ink)
-	for i in [3,4]:
-		var node: Vector2=SQL_CENTERS[i]
-		stroke([Vector2(333,450),Vector2(414,450),Vector2(414,node.y),node-Vector2(50,0)],ink)
-		arrow(node-Vector2(75,0),ink)
-		var joined := MINT if Lab.SQL[i] in lab.owned else LINE
-		stroke([node+Vector2(50,0),Vector2(670,node.y),Vector2(670,450)],joined)
-	draw_line(Vector2(670,450),Vector2(748,450),MINT if not _locked("complex") else LINE,2)
-	draw_circle(Vector2(670,450),5,MINT if not _locked("complex") else SKY)
-	label("두 연구 필요" if _locked("complex") else "연결 완료",622,424,14,SKY,bold,HORIZONTAL_ALIGNMENT_CENTER,100)
-	for i in Lab.SQL.size(): _tile(Lab.SQL[i],SQL_CENTERS[i])
+	var root: Vector2=centers.sql
+	var color := MINT if "sql" in lab.owned else SKY
+	for key in centers:
+		if key in ["sql","complex"]: continue
+		var end: Vector2=centers[key]-Vector2(0,54)
+		var line := _glow(key,color)
+		stroke([root+Vector2(0,83),Vector2(root.x,352),Vector2(end.x,352),end],line)
+		_down(end,line)
+	if "complex" in centers:
+		var end: Vector2=centers.complex-Vector2(0,54)
+		for key in ["join","group"]:
+			var point: Vector2=centers[key]+Vector2(0,83)
+			stroke([point,Vector2(point.x,557),Vector2(end.x,557)],MINT if _active(key) else LINE)
+		var link := _glow("complex",SKY if _locked("complex") else MINT)
+		draw_circle(Vector2(end.x,557),4,link,true,-1,true)
+		draw_line(Vector2(end.x,557),end,link,2,true)
+		_down(end,link)
 
 func _tile(key: String, p: Vector2) -> void:
 	var hyper := key in Lab.PROFILE
@@ -351,36 +440,37 @@ func _tile(key: String, p: Vector2) -> void:
 	var focus := selected==key
 	var tint := GOLD if hyper else MINT
 	var ink := SKY if locked else tint
-	var edge := WHITE if hot==key else tint if focus or active else Color(tint,.5) if not locked or hyper else LINE
+	var edge := _glow(key,WHITE if hot==key else tint if focus or active else Color(tint,.65) if not locked or hyper else Color("40617e"))
 	var bg := Color("0b203a").lerp(tint,.22 if active else .14 if focus or hot==key else .06 if not locked else .01)
-	var box := Rect2(p-Vector2(50,50),Vector2(100,100))
+	var text_color := tint if focus or active else SKY if locked else WHITE
 	if hyper:
 		var vertices := PackedVector2Array()
-		for i in 6: vertices.append(Vector2.UP.rotated(TAU*i/6)*57)
-		if focus: draw_circle(p,63,Color(GOLD,.08),true,-1,true)
-		draw_set_transform(p)
+		for i in 6: vertices.append(p+Vector2.UP.rotated(TAU*i/6)*43)
+		if focus: draw_circle(p,48,Color(GOLD,.09),true,-1,true)
 		draw_colored_polygon(vertices,bg)
 		vertices.append(vertices[0])
 		draw_polyline(vertices,edge,3 if focus else 1.7,true)
-		draw_set_transform(Vector2.ZERO)
+		label(Lab.NAMES[key],p.x+53,p.y,16,text_color,bold)
 	else:
-		if focus: strip(box.grow(6),Color(tint,.1),18,Color(tint,.36))
+		var box := Rect2(p-Vector2(45,45),Vector2(90,90))
+		if focus: strip(box.grow(5),Color(tint,.1),17,Color(tint,.36))
 		strip(box,bg,13,edge,3 if focus else 1)
 		if not active:
-			label("%d P" % (Lab.COST[key]/10),p.x+3,p.y+33,15,ink,mono,HORIZONTAL_ALIGNMENT_RIGHT,36)
-	var center := p if hyper or active else p-Vector2(0,6)
-	if locked: padlock(center,ink,1.56)
-	else: _symbol(key,center,ink)
-	if key in lab.newly_open and not locked:
-		draw_circle(p+Vector2(39,-38),5,GOLD,true,-1,true)
-	if active:
-		var check := p+Vector2(40,-37)
-		draw_circle(check,12,tint,true,-1,true)
-		stroke([check+Vector2(-5,0),check+Vector2(-1,4),check+Vector2(6,-4)],INK,2.5)
-	label(Lab.NAMES[key],p.x-96,p.y+71,16,tint if focus or active else SKY if locked else WHITE,bold,HORIZONTAL_ALIGNMENT_CENTER,192)
+			label("%d P" % (Lab.COST[key]/10),p.x+1,p.y+30,15,ink,mono,HORIZONTAL_ALIGNMENT_RIGHT,35)
+		label(Lab.NAMES[key],p.x-87,p.y+64,16,text_color,bold,HORIZONTAL_ALIGNMENT_CENTER,174)
+	_symbol(key,p if hyper or active else p-Vector2(0,8),ink,.78 if hyper else .84)
+	if lab.is_new(key) or initial_badge==key:
+		var badge := p+Vector2(-49,-51)
+		strip(Rect2(badge,Vector2(39,21)),GOLD,6)
+		label("신규",badge.x,badge.y+10,13,INK,bold,HORIZONTAL_ALIGNMENT_CENTER,39)
+	if active or locked:
+		var check := p+(Vector2(31,-25) if hyper else Vector2(40,-38))
+		draw_circle(check,12,tint if active else Color("294764"),true,-1,true)
+		if active: stroke([check+Vector2(-5,0),check+Vector2(-1,4),check+Vector2(6,-4)],INK,2.5)
+		else: padlock(check,SKY,.60)
 
-func _symbol(key: String, p: Vector2, tint: Color) -> void:
-	draw_set_transform(p)
+func _symbol(key: String, p: Vector2, tint: Color, size_factor := 1.0) -> void:
+	draw_set_transform(p,0,Vector2.ONE*size_factor)
 	var fill := Color(tint,.20)
 	match key:
 		"sql","sort","complete","join","group","complex":
@@ -464,27 +554,34 @@ func _detail() -> void:
 	keycap("Space","",1321,586,tint)
 	var info := feedback
 	if info=="" and lab.gate(selected)!="":
-		if selected=="sql": info="유효한 근거를 제출한 의뢰  %d / 2" % lab.verified_reports.size()
+		if selected=="sql": info="서로 다른 사서 의뢰 두 건에서 근거를 제출하세요."
 		elif selected in Lab.PROFILE: info="도서 열람을 처음 마치면 TIAMAT이 설정을 승인합니다."
 		elif selected in ["verify","decode"]: info="두 권 추천을 마치면 열려요. 선행 연구도 필요합니다."
 		elif selected in ["nli","rag"]: info="도서 열람을 처음 마치면 연구할 수 있습니다."
 		elif selected in Lab.SQL: info="기초 SQL 적용 후에는 수기로 의뢰를 마쳐도 됩니다."
 	if info=="" and hyper: info="시범 운영 기간에는 한 가지 설정만 선택할 수 있습니다."
-	if info=="" and _locked(selected): info="선행 연구를 마치면 %d P로 연구할 수 있습니다." % (Lab.COST[selected]/10)
+	if info=="" and not hyper and not lab.missing(selected).is_empty(): info="먼저 연구할 항목  ·  "+" / ".join(lab.missing(selected).map(func(k): return Lab.NAMES[k]))
 	if info!="": label(info,968,638,14,tint)
 	var active := _can_buy()
 	strip(ACTION,(WHITE if hot=="buy" else tint) if active else Color("17334c"),10)
 	label(_caption(),968,691,17,INK if active else SKY,bold,HORIZONTAL_ALIGNMENT_CENTER,440)
 
+func _guide_box() -> Rect2:
+	return GUIDE if "top" in options else Rect2(GUIDE.position,Vector2(GUIDE.size.x,159))
+
 func _guide() -> void:
+	var bounds := _guide_box()
 	draw_rect(FRAME,Color("0209198a"))
-	strip(GUIDE.grow(5),Color("01091780"),16)
-	strip(GUIDE,Color("102b49"),12,Color("5794b8"))
+	strip(bounds.grow(5),Color("01091780"),16)
+	strip(bounds,Color("102b49"),12,Color("5794b8"))
 	draw_colored_polygon(PackedVector2Array([Vector2(1322,151),Vector2(1334,140),Vector2(1346,151)]),Color("5794b8"))
 	budget_icon(Vector2(922,189),MINT)
 	label("파라미터 예산  ·  P",949,189,18,MINT,bold)
 	label("파라미터는 모델이 학습하며 조정하는 값입니다.",912,226,16,WHITE)
 	label("연구를 확정하면 즉시 예산이 차감되고 모델에 적용됩니다.",912,253,16,WHITE)
+	if "top" not in options:
+		label("바깥쪽 클릭 또는 Esc로 닫기",912,288,14,SKY,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,439)
+		return
 	draw_line(Vector2(912,281),Vector2(1354,281),LINE)
 	var hex := PackedVector2Array()
 	for i in 7: hex.append(Vector2(922,316)+Vector2.UP.rotated(TAU*i/6)*12)

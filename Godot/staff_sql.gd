@@ -21,11 +21,13 @@ var depth := 0
 var work := 0
 var error := ""
 var nested := false
+var discovered := []
 var db := {}
 var reserved := {}
 
-static func run(text: String, tables: Dictionary, skills: Array) -> Dictionary:
+static func run(text: String, tables: Dictionary, skills: Array, visible_skills := []) -> Dictionary:
 	var parser := new()
+	parser.discovered=visible_skills
 	return parser._run(text,tables,skills)
 
 func _run(text: String, tables: Dictionary, skills: Array) -> Dictionary:
@@ -40,6 +42,8 @@ func _run(text: String, tables: Dictionary, skills: Array) -> Dictionary:
 		if token=="'": return {"error":"문자열의 작은따옴표를 닫아 주세요."}
 		if not token.begins_with("'"): token=token.to_lower()
 		if token in reserved and reserved[token] not in skills and token!="by":
+			if reserved[token] not in discovered:
+				return {"error":"현재 %s 문법을 사용할 수 없습니다. 장부에서도 직접 확인할 수 있어요." % token.to_upper()}
 			return {"error":"%s 문법은 ‘%s’ 연구가 필요합니다. 장부에서도 직접 확인할 수 있어요." % [token.to_upper(),Lab.NAMES[reserved[token]]]}
 		tokens.append(token)
 	if tokens.size()>360: return {"error":"조회문이 너무 깁니다. 조건을 나눠서 실행해 주세요."}
@@ -96,7 +100,8 @@ func _source() -> Dictionary:
 	return {"table":name,"name":_alias(name)}
 
 func _select() -> Dictionary:
-	if not nested and depth>0: _fail("하위 질의는 ‘복합 질의’ 연구가 필요합니다.")
+	if not nested and depth>0:
+		_fail("하위 질의는 ‘복합 질의’ 연구가 필요합니다." if "complex" in discovered else "현재 하위 질의를 사용할 수 없습니다.")
 	depth+=1
 	if depth>12: _fail("괄호가 너무 깊습니다."); return {}
 	var p := {"ctes":[],"fields":[],"joins":[],"group":[],"order":[],"limit":MAX_ROWS}
