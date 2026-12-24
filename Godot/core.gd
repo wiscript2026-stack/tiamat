@@ -185,7 +185,7 @@ func _draw() -> void:
 	strip(BUDGET_BOX,Color("0a213ed9"),12,Color("76cfda66"))
 	budget_icon(Vector2(1292,70),MINT)
 	label("파라미터 예산",1313,70,BODY,PALE)
-	label("%.1f P" % (game.jobs.balance_tenths()/10.0),BUDGET_VALUE.position.x,70,19,MINT,mono,HORIZONTAL_ALIGNMENT_RIGHT,BUDGET_VALUE.size.x)
+	label("%.2f P" % (game.jobs.balance_hundredths()/100.0),BUDGET_VALUE.position.x,70,19,MINT,mono,HORIZONTAL_ALIGNMENT_RIGHT,BUDGET_VALUE.size.x)
 	draw_set_transform(STAGE,0,Vector2.ONE*MODEL_SCALE)
 	_platform()
 	draw_set_transform(Vector2.ZERO)

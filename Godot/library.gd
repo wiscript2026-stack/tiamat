@@ -40,10 +40,8 @@ func start(controller) -> void:
 	_refresh()
 	if data.get("browse",{}).get("open",false): stacks.open(data.browse)
 
-func _browse(index: int) -> void:
-	if index<0 and not _enabled("search"): return
-	var code: String = _area().shelves[index] if index>=0 else ""
-	data.browse={"floor":data.floor,"area":data.area if index>=0 else -1,"stack":code}
+func _browse(area: int, code := "") -> void:
+	data.browse={"floor":data.floor,"area":area,"stack":code}
 	stacks.open(data.browse)
 
 func _inspect(id: String) -> void:
@@ -75,7 +73,8 @@ func _row_box(i: int) -> Rect2:
 	return Rect2(1056,320+126*i,484,114)
 
 func _enabled(key: String) -> bool:
-	if key=="search": return "index" in data.skills
+	if key=="search":
+		return "index" in data.skills or ("match_title" in data.skills and data.area>=0 and not _area().shelves.is_empty())
 	if task.has("kind"):
 		match key:
 			"place": return not Texts.pages_for(task,data.shelf).is_empty()
@@ -109,7 +108,8 @@ func _highlight() -> void:
 	var code := ""
 	if hot=="map":
 		area = pointed.x
-		if pointed.y>=0: code = Catalog.FLOORS[data.floor].rooms[area].shelves[pointed.y]
+		if pointed.y>=0 and (not game.jobs.rotating() or stacks.has_facets()):
+			code=Catalog.FLOORS[data.floor].rooms[area].shelves[pointed.y]
 	elif hot.is_valid_int():
 		area = int(hot) if data.area<0 else data.area
 		if data.area>=0: code = _area().shelves[int(hot)]
@@ -119,6 +119,9 @@ func _highlight() -> void:
 	queue_redraw()
 
 func _refresh() -> void:
+	# Without filters return to the room directory, including on an older save.
+	if game.jobs.rotating() and data.area>=0 and data.shelf=="" and not _area().shelves.is_empty() and not stacks.has_facets():
+		data.area=-1
 	hot = ""
 	if keyboard:
 		hot = "0" if _rows()>0 else "place" if data.shelf!="" else "back"
@@ -155,9 +158,10 @@ func back() -> void:
 func _select(area: int, index: int) -> void:
 	data.area = area
 	data.shelf = ""
-	if index>=0 and game.jobs.rotating():
+	if game.jobs.rotating() and not _area().shelves.is_empty():
+		var code: String=_area().shelves[index] if index>=0 and stacks.has_facets() else ""
 		_refresh()
-		_browse(index)
+		_browse(area,code)
 		return
 	if index>=0:
 		data.shelf=_area().shelves[index]
@@ -204,7 +208,7 @@ func _activate(key: String) -> void:
 					game.go("reading")
 					return
 		match key:
-			"search": _browse(-1)
+			"search": _browse(-1 if "index" in data.skills else data.area)
 			"home": game.return_to_queue()
 			"back": back()
 			"up","down": _change_floor(1 if key=="up" else -1)
@@ -292,13 +296,8 @@ func _header() -> void:
 		strip(SEARCH,Color("17445a") if hot=="search" else CARD,10,MINT if hot=="search" else RULE)
 		draw_circle(Vector2(834,44),7,MINT,false,2,true)
 		draw_line(Vector2(839,49),Vector2(845,55),MINT,2,true)
-		label("전관 검색",862,46,BODY,MINT,bold)
+		label("전관 검색" if "index" in data.skills else "자료실 검색",856,46,BODY,MINT,bold)
 		label("/",961,46,BODY,SKY,mono)
-	else:
-		strip(SEARCH,Color("0b1b2e"),10,RULE)
-		padlock(SEARCH.get_center(),SKY)
-		label("전관 검색",821,46,14,SKY,bold)
-		label("다음 문의" if "index" in game.jobs.lab.owned else "연구 필요",923,46,14,SKY,bold)
 	draw_circle(Vector2(1196,47),4,MINT,true,-1,true)
 	label("TM-0000",1214,46,17,SKY,mono)
 	strip(HOME,Color("193b55") if hot=="home" else Color("0c2139"),10,MINT if hot=="home" else RULE)
@@ -310,8 +309,8 @@ func _inspector() -> void:
 	strip(Rect2(1080,136,21,15),Color.TRANSPARENT,4,MINT,2)
 	stroke([Vector2(1085,151),Vector2(1085,156),Vector2(1091,151)],MINT,1.6)
 	label(PATRON_LABEL,1114,145,BODY,MINT,bold)
-	if not task.has("kind"):
-		label("분류  ·  "+collection.book(task.target).topic,1246,145,SMALL,GOLD,bold)
+	var clue: String=game.jobs.lookup_clue(task)
+	if clue!="": label(clue,1224,145,14,GOLD,bold,HORIZONTAL_ALIGNMENT_CENTER,225)
 	label(task.id,1432,144,16,SKY,mono,HORIZONTAL_ALIGNMENT_RIGHT,84)
 	var lines: PackedStringArray = task.question.split("\n")
 	for i in lines.size():

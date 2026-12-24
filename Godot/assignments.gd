@@ -20,13 +20,13 @@ const TASKS := [
 	 "farewell":"여러 번 물었는데도 책을 찾기 어렵네요.\n이제 그만하고 제가 서가를 둘러볼게요.",
 	 "question":"『밤하늘 지도』를 오늘 빌릴 수 있나요?\n어느 서가에 있는지도 궁금해요.",
 	 "thanks":"자연과학실에서 한 권 찾았어요!\n오늘 밤에 별자리를 찾아볼게요. 고마워요."},
-	{"id":"Q-002","difficulty":2,"target":"A-12","subject":"동화책 위치와 반납 예정일",
+	{"id":"Q-002","difficulty":2,"target":"A-12","subject":"도서 위치와 반납 예정일",
 	 "patron":Patrons.CAREFUL,
 	 "timeout_reply":"기다려도 답이 없네요. 아이랑 대출 데스크에 가 볼게요.",
 	 "farewell":"아이한테 언제 책을 볼 수 있을지 알려 줘야 하는데요.\n계속 확인하기도 지치네요. 데스크에 가 볼게요.",
 	 "question":"아이와 『달의 정원』을 읽고 싶어요.\n어디 있나요? 빌려 갔다면 언제 돌아오나요?",
 	 "thanks":"그럼 17일에 다시 확인해 볼게요.\n아동자료실 위치까지 알려 주셔서 고마워요."},
-	{"id":"Q-003","difficulty":2,"target":"C-12","subject":"지역 자료 열람과 대출",
+	{"id":"Q-003","difficulty":2,"target":"C-12","subject":"자료 열람과 대출",
 	 "patron":Patrons.HURRIED,
 	 "timeout_reply":"더 기다리긴 어렵네요. 지도집은 제가 직접 찾아볼게요.",
 	 "farewell":"또 물어봐야 해요? 지도집 하나 보려다 시간만 갔네요.\n됐어요. 직접 알아볼게요.",
@@ -44,7 +44,7 @@ var days := Days.new()
 const OUTCOMES := ["resolved","departed","timed_out"]
 # Retain one compact outcome and award per past ID, not its passages or draft.
 var history := {}
-var carried_tenths := 0
+var carried_hundredths := 0
 var receipt := {}
 var active := 0
 var more := false
@@ -53,9 +53,11 @@ var done: Array[int] = []
 var departed: Array[int] = []
 var timed_out: Array[int] = []
 var notes: Dictionary = {}
-# One entry per closed request. Keep 0.1 P units so the balance is the exact
+# One entry per closed request. Keep 0.01 P units so the balance is the exact
 # sum of what the player saw, including after a save or a change of policy.
-var awards_tenths: Dictionary = {}
+var awards_hundredths: Dictionary = {}
+# Only already settled awards may exceed the new caps after a v0.17 upgrade.
+var previous_awards := {}
 var timeout_seconds := DEFAULT_TIMEOUT_SECONDS
 var sent_count := 0
 var total_response_ms := 0
@@ -122,12 +124,14 @@ func next_day() -> bool:
 	if not exhausted(): return false
 	var count := days.advance(tasks.size())
 	lab.open_day(days.stage())
-	var order := Rotation.new(days.stage()).refill(collection,tasks,history.size()+tasks.size(),not rotating(),preferred_staff,count,days.today)
-	carried_tenths=earned_tenths()
+	var rotation := Rotation.new(days.stage())
+	rotation.needs_guidance="floor" not in lab.owned
+	var order := rotation.refill(collection,tasks,history.size()+tasks.size(),not rotating(),preferred_staff,count,days.today)
+	carried_hundredths=earned_hundredths()
 	for i in tasks.size():
 		var id: String=tasks[i].id
 		var outcome := "resolved" if i in done else "departed" if i in departed else "timed_out"
-		history[id]=[outcome,awards_tenths.get(id,0)]
+		history[id]=[outcome,awards_hundredths.get(id,0)]
 	tasks=order.tasks
 	arrivals=order.arrivals
 	for task in tasks:
@@ -136,7 +140,7 @@ func next_day() -> bool:
 	reading_open=false
 	active=0
 	notes.clear()
-	awards_tenths.clear()
+	awards_hundredths.clear()
 	done.clear()
 	departed.clear()
 	timed_out.clear()
@@ -147,16 +151,16 @@ func next_day() -> bool:
 func is_closed(index: int) -> bool:
 	return index in done or index in departed or index in timed_out
 
-func earned_tenths() -> int:
-	var total := carried_tenths
-	for id in awards_tenths: total+=awards_tenths[id]
+func earned_hundredths() -> int:
+	var total := carried_hundredths
+	for id in awards_hundredths: total+=awards_hundredths[id]
 	return total
 
-func balance_tenths() -> int:
-	return earned_tenths()-lab.spent()
+func balance_hundredths() -> int:
+	return earned_hundredths()-lab.spent()
 
 func train(key: String) -> bool:
-	if not exhausted() or key not in lab.visible_keys() or not lab.purchase(key,balance_tenths()): return false
+	if not exhausted() or key not in lab.visible_keys() or not lab.purchase(key,balance_hundredths()): return false
 	if key in STAFF_PRACTICE: preferred_staff.append(STAFF_PRACTICE[key])
 	return true
 
@@ -166,26 +170,26 @@ func reanalyze() -> bool:
 	if "legacy" not in note().skills: lab.used=true
 	return true
 
-func reward_tenths() -> int:
-	return awards_tenths.get(current().id,0)
+func reward_hundredths() -> int:
+	return awards_hundredths.get(current().id,0)
 
-static func _maximum_tenths(task: Dictionary) -> int:
-	return 20+3*(task.difficulty-1)
+static func _maximum_hundredths(task: Dictionary) -> int:
+	return 30+10*(task.difficulty-1)
 
 func _settle(data: Dictionary, solved: bool) -> void:
 	var task := current()
-	if awards_tenths.has(task.id): return
-	var maximum := _maximum_tenths(task)
+	if awards_hundredths.has(task.id): return
+	var maximum := _maximum_hundredths(task)
 	if solved:
 		# In thousandths: 75% for resolution, up to 10% for the first
 		# answer, and 15% less five percentage points per follow-up.
 		var efficiency := maxi(0,150-50*data.requests)
-		awards_tenths[task.id]=roundi(maximum*(750+data.first_score+efficiency)/1000.0)
+		awards_hundredths[task.id]=roundi(maximum*(750+data.first_score+efficiency)/1000.0)
 	else:
 		# Only the best single qualifying, already sent answer earns 25% pro rata.
-		awards_tenths[task.id]=roundi(maximum*data.best_verified/400.0)
+		awards_hundredths[task.id]=roundi(maximum*data.best_verified/400.0)
 	# Keep the last receipt until the player returns to the console.
-	receipt={"task":task,"reward":reward_tenths(),"solved":solved,"requests":data.requests}
+	receipt={"task":task,"reward":reward_hundredths(),"solved":solved,"requests":data.requests}
 	if task.has("staff"): lab.record_report(task.id,data.best_verified>0)
 	lab.settle(task.id,data,active in timed_out,history.size()+closed_count(),task.get("kind",1))
 	_publish()
@@ -205,6 +209,11 @@ func accept() -> void:
 	if more: reading_open=true
 	else: more=true
 	_publish()
+
+func lookup_clue(task: Dictionary) -> String:
+	if task.has("staff") or task.has("kind"): return ""
+	var skills: Array=notes[task.id].skills if notes.has(task.id) else lab.owned
+	return Catalog.lookup_clue(task.target,skills)
 
 func is_reading() -> bool:
 	return current().has("kind")
@@ -341,7 +350,9 @@ func store(cfg: ConfigFile) -> void:
 	cfg.set_value("tiamat","sent_count",sent_count)
 	cfg.set_value("tiamat","total_response_ms",total_response_ms)
 	cfg.set_value("tiamat","warning_count",warning_count)
-	cfg.set_value("tiamat","parameter_awards_tenths",awards_tenths.duplicate())
+	cfg.set_value("tiamat","parameter_scale",100)
+	cfg.set_value("tiamat","previous_awards",previous_awards.keys())
+	cfg.set_value("tiamat","parameter_awards_hundredths",awards_hundredths.duplicate())
 	cfg.set_value("library","active",active)
 	cfg.set_value("library","more",more)
 	cfg.set_value("library","reading_open",reading_open)
@@ -355,15 +366,20 @@ func _counter(cfg: ConfigFile, key: String) -> int:
 	var saved = cfg.get_value("tiamat",key,0)
 	return saved if saved is int and saved>=0 else 0
 
-func _restore_order(cfg: ConfigFile) -> bool:
+func _restore_order(cfg: ConfigFile, scale: int, old_ids: Array) -> bool:
 	var past = cfg.get_value("run","history",{})
 	if not past is Dictionary or not days.restore(cfg,past.size()): return false
 	var credit := 0
 	for i in past.size():
-		var row = past.get("Q-%03d" % (i+1))
+		var id := "Q-%03d" % (i+1)
+		var row = past.get(id)
 		if not row is Array or row.size()!=2 or row[0] not in OUTCOMES: return false
-		if not row[1] is int or row[1]<0 or row[1]>32: return false
-		credit+=row[1]
+		var cap := 320 if scale==10 or id in old_ids else 70
+		if not row[1] is int or row[1]<0 or row[1]>cap/scale: return false
+		var amount: int=row[1]*scale
+		if amount>70: previous_awards[id]=true
+		history[id]=[row[0],amount]
+		credit+=amount
 	var saved = cfg.get_value("run","tasks",[])
 	var groups = cfg.get_value("run","arrivals",[])
 	var rows = cfg.get_value("run","shelves",{})
@@ -403,9 +419,12 @@ func _restore_order(cfg: ConfigFile) -> bool:
 	if days.stage() in range(1,Rotation.Opening.LAST+1):
 		if not Rotation.Opening.valid(days.stage(),saved,collection): return false
 	elif not Rotation.valid(tiers,3): return false
-	history=past.duplicate(true)
-	carried_tenths=credit
-	tasks=saved
+	carried_hundredths=credit
+	tasks=saved.duplicate(true)
+	if scale==10 and days.stage()==1:
+		# Old tutorial patrons named both the floor and the room.
+		for task in tasks.slice(0,2):
+			task.question=task.question.replace("1층 ","")
 	arrivals=groups
 	return true
 
@@ -415,11 +434,17 @@ func restore(cfg: ConfigFile) -> void:
 	receipt={}
 	history={}
 	preferred_staff=[]
-	carried_tenths=0
+	carried_hundredths=0
 	tasks=TASKS
 	arrivals=[]
 	collection=Collection.new()
-	if cfg.has_section("run") and (cfg.get_value("run","version",0) not in [1,2,3] or not _restore_order(cfg)):
+	previous_awards.clear()
+	var scale := 10 if cfg.get_value("tiamat","parameter_scale",10)==10 else 1
+	var old_ids = cfg.get_value("tiamat","previous_awards",[])
+	if not old_ids is Array: old_ids=[]
+	if cfg.has_section("run") and (cfg.get_value("run","version",0) not in [1,2,3] or not _restore_order(cfg,scale,old_ids)):
+		history.clear()
+		previous_awards.clear()
 		push_error("Invalid library snapshot")
 		collection=Collection.new()
 		return
@@ -434,12 +459,12 @@ func restore(cfg: ConfigFile) -> void:
 	var completed = cfg.get_value("library","done",[])
 	var left = cfg.get_value("library","departed",[])
 	var expired = cfg.get_value("library","timed_out",[])
-	var awards = cfg.get_value("tiamat","parameter_awards_tenths",{})
+	var awards = cfg.get_value("tiamat","parameter_awards_tenths" if scale==10 else "parameter_awards_hundredths",{})
 	var saved = cfg.get_value("library","notes",{})
 	done.clear()
 	departed.clear()
 	timed_out.clear()
-	awards_tenths.clear()
+	awards_hundredths.clear()
 	notes.clear()
 	more=false
 	reading_open=false
@@ -459,15 +484,19 @@ func restore(cfg: ConfigFile) -> void:
 		# Older saves have no per-answer history. Never infer an award from
 		# the outcome alone or accept an award for an open/locked request.
 		if is_closed(i) and awards is Dictionary:
-			var amount = awards.get(tasks[i].id)
-			if amount is int and amount>=0 and amount<=_maximum_tenths(tasks[i]):
-				awards_tenths[tasks[i].id]=amount
+			var id: String=tasks[i].id
+			var amount = awards.get(id)
+			var maximum := _maximum_hundredths(tasks[i])
+			var cap: int=200+30*(tasks[i].difficulty-1) if scale==10 or id in old_ids else maximum
+			if amount is int and amount>=0 and amount<=cap/scale:
+				awards_hundredths[id]=amount*scale
+				if amount*scale>maximum: previous_awards[id]=true
 	var closed_ids := history.keys()
 	for i in tasks.size():
 		if is_closed(i): closed_ids.append(tasks[i].id)
 	lab.day=days.stage()
 	announced=issued()
-	lab.restore(cfg,earned_tenths(),closed_ids,tasks.slice(0,announced))
+	lab.restore(cfg,earned_hundredths(),closed_ids,tasks.slice(0,announced))
 	for i in announced:
 		lab.receive(tasks[i],"sql" in lab.owned and not exhausted())
 	var preferences = cfg.get_value("run","preferred_staff",[])

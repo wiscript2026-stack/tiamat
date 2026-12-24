@@ -2,14 +2,19 @@ extends RefCounted
 
 # Campaign state lives beside the award ledger. Each task gets a frozen copy
 # of its capabilities, never a reference to the changing list of purchases.
-const TREE := ["index","expand","nli","verify","rag","decode"]
+const LOOKUP := ["floor","facets","topic","match_title","index"]
+const TREE := LOOKUP+["expand","nli","verify","rag","decode"]
 const PROFILE := ["top","beam"]
 const SQL := ["sql","sort","complete","join","group","complex"]
-const COST := {"index":20,"expand":40,"nli":20,"verify":40,"rag":20,"decode":40,
-	"sql":20,"sort":20,"complete":20,"join":40,"group":40,"complex":40}
-const PARENT := {"expand":"index","verify":"nli","decode":"rag","sort":"sql","complete":"sql","join":"sql","group":"sql"}
+# All purchases and settlements use hundredths of a parameter.
+const COST := {"floor":100,"facets":100,"topic":200,"match_title":100,"index":500,"expand":400,
+	"nli":200,"verify":400,"rag":200,"decode":400,
+	"sql":200,"sort":200,"complete":200,"join":400,"group":400,"complex":400}
+const PARENT := {"topic":"floor","verify":"nli","decode":"rag",
+	"sort":"sql","complete":"sql","join":"sql","group":"sql"}
 const NAMES := {
 	"sql":"기초 SQL","sort":"조건 검색과 정렬","complete":"코드 자동 완성","join":"스키마 연결","group":"집계 연산","complex":"복합 질의",
+	"floor":"층 분류","facets":"패싯 탐색","topic":"주제 분류","match_title":"문자열 매칭",
 	"index":"역색인 검색", "expand":"질의 확장", "nli":"자연어 추론", "verify":"사실 검증",
 	"rag":"검색 증강 생성", "decode":"어휘 제약 디코딩", "top":"Top-k 검색", "beam":"빔 탐색",
 	"slots":"슬롯 채우기", "extract":"근거 문장 추출"
@@ -19,6 +24,7 @@ var day := 0
 var recommended := false
 var sql_practiced := false
 var owned := []
+var paid := {}
 # Only public arrivals count. Keep the reason for a branch separately from
 # completion, the purchase gates and the current day's generated deck.
 const READING := ["title","summary","recommend"]
@@ -72,9 +78,9 @@ func sql_visible() -> bool:
 # navigation and purchases. Old saves always retain their purchased nodes.
 func visible_keys() -> Array:
 	var keys := []
-	if "lookup" in received: keys.append_array(["index","expand"])
+	if "lookup" in received: keys.append_array(LOOKUP)
 	if reading_seen():
-		keys.append_array(["nli","rag"])
+		keys.append_array(["nli","rag","expand"])
 		if "recommend" in received: keys.append_array(["verify","decode"])
 		if offered: keys.append_array(PROFILE)
 	if sql_visible():
@@ -85,6 +91,7 @@ func visible_keys() -> Array:
 			if "buy" in received or "monthly" in received: keys.append("group")
 			keys.append("complete")
 	for k in owned:
+		if k=="expand" and not reading_seen(): continue
 		if k not in keys: keys.append(k)
 	if "join" in keys and "group" in keys and "complex" not in keys: keys.append("complex")
 	if profile!="" and profile not in keys: keys.append_array(PROFILE)
@@ -100,8 +107,7 @@ func open_day(stage: int) -> void:
 func gate(key: String) -> String:
 	if key=="sql" and not sql_open(): return "유효한 근거를 보낸 의뢰  %d/2" % verified_reports.size()
 	if day==0: return ""
-	if key=="expand" and day<2: return "2일차 밤부터 연구 가능"
-	if (key in ["nli","rag"] or key in PROFILE) and not offered:
+	if (key in ["nli","rag","expand"] or key in PROFILE) and not offered:
 		return "3일차 밤부터 연구 가능" if day<3 else "첫 도서 열람 종료 후 개방"
 	if key in ["verify","decode"] and not recommended:
 		return "4일차 밤부터 연구 가능" if day<4 else "첫 도서 추천 종료 후 개방"
@@ -119,6 +125,8 @@ func record_report(id: String, verified: bool) -> void:
 			events.post("sql")
 
 static func prerequisites(key: String) -> Array:
+	if key=="match_title": return ["floor","facets"]
+	if key=="index": return ["topic","match_title"]
 	if key=="complex": return ["join","group"]
 	return [PARENT[key]] if key in PARENT else []
 
@@ -132,7 +140,7 @@ func available(key: String, funds: int) -> bool:
 
 func spent() -> int:
 	var total := 0
-	for key in owned: total+=COST[key]
+	for key in owned: total+=paid.get(key,COST[key])
 	return total
 
 func purchase(key: String, funds: int) -> bool:
@@ -141,6 +149,7 @@ func purchase(key: String, funds: int) -> bool:
 		profile=key
 	else:
 		owned.append(key)
+		paid[key]=COST[key]
 		if key=="rag": guaranteed=true
 	return true
 
@@ -182,7 +191,7 @@ func settle(id: String, d: Dictionary, timeout: bool, closed: int, kind := 1) ->
 
 func store(cfg: ConfigFile) -> void:
 	events.store(cfg)
-	for key in ["owned","received","presented","reviewed","offered","recommended","profile","guaranteed","used","low","invented","delays","unlocked","reason","authorized","staff_ids","verified_reports","sql_practiced","recent_query","template"]:
+	for key in ["owned","paid","received","presented","reviewed","offered","recommended","profile","guaranteed","used","low","invented","delays","unlocked","reason","authorized","staff_ids","verified_reports","sql_practiced","recent_query","template"]:
 		var v = get(key)
 		cfg.set_value("research",key,v.duplicate() if v is Array else v)
 
@@ -227,8 +236,27 @@ func restore(cfg: ConfigFile, earned: int, closed: Array, tasks := []) -> void:
 	sql_practiced=staff_ids.size()>=3 and cfg.get_value("research","sql_practiced",false)==true
 	authorized=cfg.get_value("research","authorized",false)==true or not staff_ids.is_empty()
 	if migrated: _migrate_receipts(tasks)
-	for key in _list(cfg,"owned",TREE+SQL):
-		purchase(key,earned-spent())
+	# v0.17 sold the complete catalog search for 2 P without prerequisites.
+	# Keep that debit on subsequent loads, including saves predating receipts.
+	var saved := _list(cfg,"owned",TREE+SQL)
+	var ledger = cfg.get_value("research","paid",{})
+	var old_index: bool= "index" in saved and (not cfg.has_section_key("tiamat","parameter_scale") or (ledger is Dictionary and ledger.get("index")==200))
+	# v0.18 included room filters in the 2 P title search. Split its
+	# original cost across both abilities, including on subsequent saves.
+	if not old_index and "match_title" in saved and "facets" not in saved and ledger is Dictionary and ledger.get("match_title")==200:
+		saved.insert(saved.find("match_title"),"facets")
+	for key in saved:
+		if old_index and key in LOOKUP:
+			if key=="index" and earned-spent()>=200:
+				for node in LOOKUP:
+					owned.append(node)
+					paid[node]=200 if node=="index" else 0
+		elif old_index and key=="expand" and "index" in owned and earned-spent()>=COST[key]:
+			# Early owners keep related terms even before the first reading.
+			owned.append(key)
+			paid[key]=COST[key]
+		else:
+			purchase(key,earned-spent())
 	if "complete" in owned: recent_query=str(cfg.get_value("research","recent_query","")).left(1800)
 	if "complex" in owned: template=str(cfg.get_value("research","template","")).left(1800)
 	guaranteed="rag" in owned and cfg.get_value("research","guaranteed",false)==true
@@ -256,6 +284,8 @@ func restore_note(data: Dictionary, clean: Dictionary, task: Dictionary, records
 		if "legacy" in data.skills: allowed.append_array(["legacy","index"])
 		for key in data.skills:
 			if key in allowed and key not in clean.skills: clean.skills.append(key)
+		if "match_title" in clean.skills and "facets" in owned and "facets" not in clean.skills:
+			clean.skills.insert(clean.skills.find("match_title"),"facets")
 	for key in ["low","invented"]:
 		if data.get(key)==true: clean[key]=true
 	clean.visited=[]

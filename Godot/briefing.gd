@@ -63,7 +63,7 @@ func _shelf_button(i: int) -> Rect2:
 	return Rect2(1100,381+103*i,276,92)
 
 func _code(at: Vector2i) -> String:
-	if at.y < 0: return ""
+	if at.y < 0 or (game.jobs.rotating() and not stacks.has_facets(true)): return ""
 	return Catalog.FLOORS[level].rooms[at.x].shelves[at.y]
 
 func _refresh() -> void:
@@ -134,7 +134,9 @@ func _activate(target: String) -> void:
 		"room":
 			area = over.x
 			shelf = _code(over)
-			if shelf!="" and game.jobs.rotating(): stacks.open({"floor":level,"area":area,"stack":shelf},true)
+			if game.jobs.rotating() and not Catalog.FLOORS[level].rooms[area].shelves.is_empty():
+				stacks.open({"floor":level,"area":area,"stack":shelf},true)
+				if not stacks.has_facets(true): area=-1
 		_:
 			if not target.is_valid_int(): return
 			_floor(target.to_int())
@@ -236,7 +238,7 @@ func _introduction() -> void:
 	]
 	if game.jobs.days.guided and not game.jobs.lab.authorized:
 		if game.jobs.days.stage()<=2:
-			steps[0]=["도서 찾기","제목과 분류 단서로 자료실을 찾아 소장 목록을 열어 보세요."]
+			steps[0]=["도서 찾기","질문과 층별 안내를 보고 자료실을 찾아 소장 목록을 열어 보세요."]
 			steps[1]=["기록 확인","같은 책의 서가 위치와 대출 기록을 각각 채택하세요."]
 		else:
 			steps[1]=["도서 열람","후보 도서에서 근거가 되는 대목을 찾아 응답을 고르세요."]

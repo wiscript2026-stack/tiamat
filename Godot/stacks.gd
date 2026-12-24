@@ -17,6 +17,7 @@ var results := []
 var chips := []
 var preview := false
 var searchable := false
+var local_only := false
 var expanded := false
 var hot := ""
 var inspected := ""
@@ -27,44 +28,54 @@ func start(controller) -> void:
 	setup_search(entry,SEARCH)
 	entry.query_changed.connect(_searched)
 
+# Called by both floor plans. Mission access always uses the frozen draft.
+func has_facets(in_preview := false) -> bool:
+	var skills: Array=game.jobs.lab.owned if in_preview else game.jobs.note().skills
+	return "facets" in skills or "legacy" in skills
+
 func open(snapshot: Dictionary, in_preview := false) -> void:
 	state=snapshot
 	preview=in_preview
 	var skills: Array=game.jobs.lab.owned if preview else game.jobs.note().skills
-	searchable="index" in skills
-	expanded=searchable and "expand" in skills
-	entry.visible=searchable
-	entry.editable=searchable
-	entry.placeholder_text="확장 검색    제목 · 저자 · 관련 표현" if expanded else "전관 검색    제목 · 저자 · 분류 · 서가"
 	hot=""
 	inspected=""
 	var level := clampi(int(state.get("floor",0)),0,2)
 	var area := clampi(int(state.get("area",-1)),-1,3)
 	room=Catalog.FLOORS[level].rooms[area] if area>=0 else {}
 	if room.get("shelves",[]).is_empty(): room={}
+	local_only=not room.is_empty() and "match_title" in skills
+	searchable=local_only or "index" in skills
+	expanded=searchable and not local_only and "expand" in skills
+	entry.visible=searchable
+	entry.editable=searchable
+	entry.placeholder_text="자료실 검색    제목으로 찾기" if local_only else "확장 검색    제목 · 저자 · 관련 표현" if expanded else "전관 검색    제목 · 저자 · 분류 · 서가"
 	if room.is_empty() and not searchable:
 		state.open=false
 		return
 	chips=[""]
-	if not room.is_empty(): chips.append_array(room.shelves)
+	if not room.is_empty() and has_facets(preview): chips.append_array(room.shelves)
 	state.floor=level
 	state.area=area
-	if state.get("stack") not in chips: state.stack=""
+	if state.get("stack","") not in chips:
+		# A saved filter can outlive access to the filter bar.
+		state.page=0
+		state.erase("order")
+		state.stack=""
+	state.stack=state.get("stack","")
 	state.page=maxi(0,int(state.get("page",0)))
 	state.query=str(state.get("query","")) if searchable else ""
 	state.open=true
 	entry.text=state.query
 	_load_results(state.query)
 	show()
-	if room.is_empty() and entry.text=="": entry.grab_focus()
+	if searchable and state.stack=="" and entry.text=="" and not preview: entry.grab_focus()
 	if not preview: game.save()
 
 func _load_results(query: String) -> void:
-	if searchable and (query.strip_edges()!="" or room.is_empty()): results=collection.search(query,expanded)
+	if local_only and query.strip_edges()!="": results=collection.search_titles(room,query)
+	elif searchable and not local_only and (query.strip_edges()!="" or room.is_empty()): results=collection.search(query,expanded)
 	elif state.stack!="": results=collection.shelves[state.stack].duplicate()
-	else:
-		results=[]
-		for code in room.shelves: results.append_array(collection.shelves[code])
+	else: results=collection.room_books(room)
 	var order = state.get("order")
 	if order is Array and order.size()==results.size() and order.all(func(id): return id in results):
 		results=order.duplicate()
@@ -113,6 +124,7 @@ func _target(p: Vector2) -> String:
 
 func _act(key: String) -> void:
 	if key=="": return
+	if key.begins_with("filter") and int(key.right(1))>=chips.size(): return
 	entry.release_focus()
 	inspected=""
 	match key:
@@ -168,7 +180,8 @@ func handle(e: InputEvent) -> void:
 			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6: _act(str(e.keycode-KEY_1))
 			KEY_SLASH:
 				if searchable: entry.grab_focus()
-			KEY_TAB: _act("filter"+str(posmod(chips.find(state.stack)+1,chips.size())))
+			KEY_TAB:
+				if chips.size()>1: _act("filter"+str(posmod(chips.find(state.stack)+1,chips.size())))
 			KEY_BACKSPACE: close()
 
 func _button(box: Rect2, text: String, key: String, on := false, enabled := true) -> void:
@@ -185,13 +198,6 @@ func _draw() -> void:
 	var caption := "전관 소장 목록" if room.is_empty() else "%d층  %s" % [state.floor+1,room.title]
 	label(caption,313,130,22,WHITE,bold)
 	label("%d종" % results.size(),600,131,BODY,MINT,bold)
-	if not searchable:
-		strip(SEARCH,Color("0a192e"),9,RULE)
-		padlock(SEARCH.get_center(),SKY,1.14)
-		var tip := "폐관 후 ‘역색인 검색’ 연구 필요  ·  2 P"
-		if game.PRACTICE: tip="역색인 검색 연구 전"
-		if "index" in game.jobs.lab.owned: tip="검색은 새로 시작하는 문의부터 사용할 수 있습니다."
-		label(tip,SEARCH.position.x,167,SMALL,SKY,ui_font,HORIZONTAL_ALIGNMENT_CENTER,SEARCH.size.x)
 	var pos := CLOSE.get_center()
 	for v in [Vector2(7,7),Vector2(7,-7)]: draw_line(pos-v,pos+v,WHITE if hot=="close" else SKY,2,true)
 	var filtering: bool=state.query!="" or entry.composing
@@ -200,12 +206,12 @@ func _draw() -> void:
 		var name_text := "전체 도서" if room.is_empty() else "자료실 전체"
 		if i>0: name_text=code+"   "+Catalog.book(code).topic
 		_button(_chip(i),name_text,"filter"+str(i),not filtering and state.stack==code)
-	if filtering: label("관련 표현 포함" if expanded else "전관 검색 결과",1016,205,SMALL,MINT)
+	if filtering: label("자료실 검색" if local_only else "관련 표현 포함" if expanded else "전관 검색",1010,205,14,MINT,ui_font,HORIZONTAL_ALIGNMENT_CENTER,114)
 	_button(SHUFFLE,"다른 책 보기","more",false,results.size()>PER_PAGE)
 	var visible_ids := _visible_ids()
 	if visible_ids.is_empty():
-		label("일치하는 책이 없습니다.",256,413,21,WHITE,bold,HORIZONTAL_ALIGNMENT_CENTER,1088)
-		label("제목의 일부나 저자 이름, 서가 번호로 다시 검색해 보세요.",256,464,BODY,SKY,ui_font,HORIZONTAL_ALIGNMENT_CENTER,1088)
+		label("이 자료실에 일치하는 책이 없습니다." if local_only else "일치하는 책이 없습니다.",256,413,21,WHITE,bold,HORIZONTAL_ALIGNMENT_CENTER,1088)
+		label("제목을 확인하거나 다른 자료실을 살펴보세요." if local_only else "제목의 일부나 저자 이름, 서가 번호로 다시 검색해 보세요.",256,464,BODY,SKY,ui_font,HORIZONTAL_ALIGNMENT_CENTER,1088)
 	for i in visible_ids.size():
 		var id: String=visible_ids[i]
 		var b := collection.book(id)
@@ -232,4 +238,9 @@ func _draw() -> void:
 	_button(PREV,"","prev",false,state.page>0)
 	_button(NEXT,"","next",false,state.page<_last())
 	label("%d / %d" % [state.page+1,_last()+1],740,770,BODY,WHITE,mono,HORIZONTAL_ALIGNMENT_CENTER,120)
-	label("미리 보기" if preview else "제목·저자·분류 통합 검색" if searchable else "서가를 선택해 목록을 넘겨 보세요",1010,769,SMALL,SKY,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,334)
+	var help := "좌우 화살표로 목록을 넘겨 보세요"
+	if preview: help="미리 보기"
+	elif local_only: help="현재 자료실의 제목만 검색합니다"
+	elif searchable: help="제목·저자·분류 통합 검색"
+	elif chips.size()>1: help="Tab으로 분류를 바꿀 수 있어요"
+	label(help,1010,769,SMALL,SKY,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,334)

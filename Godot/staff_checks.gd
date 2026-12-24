@@ -68,9 +68,9 @@ static func verify(check: Callable) -> void:
 		if n==1:
 			check.call(finish_day(run),"close second day")
 			check.call(run.train("sql") and not run.train("join") and not run.train("complex"),"basic SQL alone until another report appears")
-	for i in 4:
+	for i in 9:
 		check.call(finish_day(run),"finish deployed reports")
-		if "complex" in run.lab.visible_keys(): break
+		if "complex" in run.lab.visible_keys() and run.balance_hundredths()>=1200: break
 		run.next_day()
 	check.call(run.train("join") and not run.train("complex") and run.train("group") and run.train("complex"),"both prerequisites required")
 	check.call(run.lab.owned==["sql","join","group","complex"] and not run.train("join"),"SQL dependencies applied immediately and only once")
@@ -79,7 +79,7 @@ static func verify(check: Callable) -> void:
 	check.call(seen.all(func(kind):return kind in Staff.KINDS and seen.count(kind)==1) and run.lab.events.pending.count("sql")==1,"first three requests without replacement and single event")
 	var expired := example("trace",[])
 	expired.advance_response(120000)
-	check.call(expired.lab.visible_keys()==["sql"] and "0/2" in expired.lab.gate("sql") and expired.balance_tenths()==0,"first timeout reveals basic SQL without credit")
+	check.call(expired.lab.visible_keys()==["sql"] and "0/2" in expired.lab.gate("sql") and expired.balance_hundredths()==0,"first timeout reveals basic SQL without credit")
 	for kind in Staff.BOOK_CASES:
 		var manual := example(kind,[])
 		var q := example(kind,Lab.SQL)
@@ -101,7 +101,7 @@ static func verify(check: Callable) -> void:
 		q.note().action=expected.action
 		for src in expected.pins: Staff.pin(t,manual.note(),src)
 		manual.note().action=expected.action
-		check.call(Staff.ready(t,q.note()) and q.submit().score==100 and manual.submit().score==100 and q.reward_tenths()==manual.reward_tenths(),"equal settlement "+kind)
+		check.call(Staff.ready(t,q.note()) and q.submit().score==100 and manual.submit().score==100 and q.reward_hundredths()==manual.reward_hundredths(),"equal settlement "+kind)
 	var t := example("trace",[]).current()
 	var tables: Dictionary=t.ledgers
 	for pair in [["SELECT COUNT(*) FROM scans","group"],["SELECT * FROM (SELECT * FROM scans) x","complex"]]:
@@ -168,7 +168,7 @@ static func _more_reports(check: Callable) -> void:
 	m.advance_response(95000)
 	check.call(m.submit().score==90 and d.remaining_ms==120000 and d.pins.size()==7,"wrong disposition preserves evidence and resets time")
 	d.action=0
-	check.call(m.submit().score==100 and m.reward_tenths()==24,"settle corrected monthly report")
+	check.call(m.submit().score==100 and m.reward_hundredths()==47,"settle corrected monthly report")
 	var flags := {}
 	for kind in Reports.KINDS:
 		var solvable := true
@@ -180,7 +180,7 @@ static func _more_reports(check: Callable) -> void:
 			j.arrivals=[1]
 			j.begin(t)
 			var answer := Staff.solution(t)
-			if not RotationChecks._solve(j) or j.reward_tenths()!=(23 if kind=="pickup" else 26):
+			if not RotationChecks._solve(j) or j.reward_hundredths()!=(40 if kind=="pickup" else 50):
 				solvable=false
 				break
 			var original := j.note()

@@ -149,7 +149,7 @@ func jump_lookup(field: String) -> void:
 		get_parent()._highlight()
 	else:
 		_open("slots")
-		hint="분류 단서  ·  "+collection.book(task.target).topic+"    /    평면도에서 자료실을 먼저 선택하세요."
+		hint="평면도에서 자료실을 선택하고, 책을 열어 위치와 대출 기록을 확인하세요."
 
 func _choose(i: int) -> void:
 	if i<0 or i>=rows.size(): return

@@ -281,7 +281,8 @@ func _queue() -> void:
 	label("전산 정보  ·  사서 의뢰" if task.has("staff") else "도서 열람  ·  시범 운영" if task.has("kind") else "확인할 자료",28,321,SMALL,MINT,bold)
 	var hints: PackedStringArray = task.get("hint","층별 소장 목록에서 책의 위치와\n대출 현황을 확인하세요.").split("\n")
 	if not task.has("kind") and not task.has("staff"):
-		hints=PackedStringArray(["분류 단서  ·  "+game.jobs.collection.book(task.target).topic,"서가 위치와 대출 기록을 확인하세요."])
+		var clue: String=game.jobs.lookup_clue(task)
+		hints=PackedStringArray([clue if clue!="" else "질문을 읽고 자료실을 찾으세요.","서가 위치와 대출 기록을 확인하세요."])
 	elif task.has("kind") and task.has("signature"):
 		hints=PackedStringArray(["두 권의 용도와 대출 기록을 확인하세요." if task.kind==4 else "질문에 나온 두 대목을 확인하세요.","확인한 내용만 먼저 보낼 수 있어요."])
 	if not started:

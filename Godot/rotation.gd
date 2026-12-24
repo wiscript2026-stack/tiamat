@@ -28,6 +28,7 @@ const BRIEFS := {
 const Days := preload("res://operating_days.gd")
 const Opening := preload("res://opening_week.gd")
 var day := 0
+var needs_guidance := true
 var intro_floors := []
 var special_loans := []
 var size := Days.LEGACY_COUNT
@@ -83,6 +84,7 @@ static func valid(tiers: Array, minimum_types := 4) -> bool:
 		if chain>2: return false
 		last=kind
 		types[kind]=true
+		# Schedule weights are independent of the current payout scale.
 		cap+=20+3*(tier-1)
 	return tiers.size() in Days.LOADS and types.size()>=minimum_types and cap*6>=141*tiers.size() and cap*6<=165*tiers.size()
 
@@ -275,6 +277,19 @@ func _pick(ids: Array) -> String:
 		elif not other.is_empty(): options=other
 	return options[rng.randi_range(0,options.size()-1)]
 
+# Patrons supply context while the model cannot infer the floor yet.
+const CONTEXT := {
+	"C":"이 지역에 대해 알아보고 있어요.",
+	"N":"새로 들어온 생활책을 찾고 있어요.",
+	"P":"잡지 한 권을 찾고 있어요.",
+	"A":"어린아이와 같이 읽으려고 해요.",
+	"Y":"십 대에게 선물하기 전에 읽어 보려고요.",
+	"L":"문학 모임에서 함께 읽기로 했어요.",
+	"S":"자연을 관찰할 때 참고하고 싶어요.",
+	"H":"사람과 사회를 다룬 수업 자료예요.",
+	"R":"예술 수업에 쓸 자료를 찾고 있어요."
+}
+
 func _lookup(tier: int) -> Dictionary:
 	var status := "대출 가능" if tier==1 else ("관내 열람" if rng.randi()%2==0 else "대출 중")
 	if day==2 and tier==2: status=special_loans.pop_back()
@@ -286,38 +301,47 @@ func _lookup(tier: int) -> Dictionary:
 		if day in [1,2] and not recent_rooms.is_empty() and id.left(1)==recent_rooms.back(): continue
 		if day==1:
 			if not Catalog.on_floor(id,intro_floors[position]): continue
-			if position<2 and books.shelves[Catalog.stack(id)].find(id)<6: preferred.append(id)
+			if position<2 and books.shelves[Catalog.stack(id)].find(id)<2: preferred.append(id)
 		# Copies on permanent display keep their stock when tomorrow opens.
 		if day==4 and first and not Collection.rotates_stock(id) and Staff.eligible("trace",books.book(id)):
 			preferred.append(id)
 		pool.append(id)
 	var code := _pick(pool if preferred.is_empty() else preferred)
+	if day==1 and position<2 and preferred.is_empty():
+		# In a new collection the first six titles can all be on loan.
+		# Keep guided examples on page one without changing any loan.
+		var shelf: Array=books.shelves[Catalog.stack(code)]
+		shelf.erase(code)
+		shelf.push_front(code)
 	var b := books.book(code)
 	var q := "『%s』" % b.title
 	var subject := "서가와 대출 가능 여부"
 	var thanks := "지금 바로 빌리러 갈게요."
 	var prompt := "어느 서가에 있나요?"
+	var guided := needs_guidance and (position<2 if day==1 else first)
+	var room := Catalog.room_label(code).get_slice(" ",1)
+	var context: String="\n"+(room+"에서 봤던 책이에요." if guided else CONTEXT[code.left(1)]) if needs_guidance else ""
 	match status:
 		"대출 중":
 			subject="서가와 반납 예정일"
-			q+="\n어느 서가에 있나요? 다 빌려 갔다면\n언제 돌아오는지도 궁금해요."
+			q+=context+"\n어느 서가에 있고, 빌려 갔다면 언제 돌아오나요?"
 			thanks="%s에 다시 확인할게요." % b.due
 		"관내 열람":
 			subject="자료 위치와 관외 대출"
-			q+="\n어디서 볼 수 있을까요?\n집에 가져가서 봐도 되나요?"
+			q+=context+"\n어디에 있나요? 집에 가져가도 되나요?"
 			thanks="도서관 안에서만 봐야겠군요."
 		_:
-			if day==1 and position<2:
-				var room := Catalog.room_label(code)
+			if guided:
 				if first: q+="\n%s에서 어느 서가를 찾아야 하나요?\n오늘 빌릴 수 있을까요?" % room
 				else: q+="\n%s에서 찾고 있어요.\n서가 위치와 대출 가능 여부를 알려 주세요." % room
+			elif needs_guidance:
+				q+=context+"\n오늘 빌릴 수 있나요? "+prompt
 			elif rng.randi()%2==0 or code.begins_with("P-"):
 				q+="\n오늘 빌릴 수 있나요? "+prompt
 			else:
 				q+="\n%s 작가의 책을 찾고 있어요.\n서가 위치와 대출 여부를 알려 주세요." % b.author
 	return {"subject":subject,"signature":"lookup/"+code,"target":code,"targets":[code],
 		"question":q,"thanks":thanks+"\n위치까지 알려 주셔서 고마워요.",
-		"hint":"분류 단서  ·  %s\n위치와 대출 기록을 채택하세요." % b.topic,
 		"farewell":"찾는 책을 계속 설명하니 지치네요.\n직접 서가를 둘러볼게요.",
 		"timeout_reply":"이제 그만 기다리고 안내 데스크에 물어볼게요."}
 

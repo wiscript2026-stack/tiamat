@@ -146,6 +146,24 @@ const RELATED := [
 	["쪽지","편지","봉투","우체통"], ["빛","햇살","햇빛","채광","그림자"]
 ]
 
+# Interleave the shelves so each six-book page represents all three subjects.
+# The stored order on each shelf is also the order in its filtered tab.
+func room_books(room: Dictionary) -> Array:
+	var books := []
+	for i in shelves[room.shelves[0]].size():
+		for code in room.shelves: books.append(shelves[code][i])
+	return books
+
+# Deliberately scan only this room, even when another room has an exact hit.
+func search_titles(room: Dictionary, text: String) -> Array:
+	var query := text.to_lower().replace(" ","")
+	var matches := []
+	for code in room.shelves:
+		for id in shelves[code]:
+			if String(book(id).title).to_lower().replace(" ","").contains(query):
+				matches.append(id)
+	return matches
+
 static func related(query: String) -> Array:
 	var terms := []
 	for group in RELATED:

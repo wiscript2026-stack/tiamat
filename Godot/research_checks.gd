@@ -25,7 +25,20 @@ static func _readers() -> Jobs:
 	_solve_lookup(jobs,1)
 	_solve_lookup(jobs,2)
 	jobs.accept()
-	return jobs
+	# Exercise the old 6.6 P tutorial credit in tests that need late-game skills.
+	return _legacy_credit(jobs,{"Q-001":20,"Q-002":23,"Q-003":23})
+
+static func _legacy_credit(jobs: Jobs, tenths: Dictionary, owned := []) -> Jobs:
+	var cfg := ConfigFile.new()
+	jobs.store(cfg)
+	cfg.erase_section_key("tiamat","parameter_scale")
+	cfg.erase_section_key("tiamat","parameter_awards_hundredths")
+	cfg.set_value("tiamat","parameter_awards_tenths",tenths)
+	cfg.erase_section_key("research","paid")
+	cfg.set_value("research","owned",owned)
+	var upgraded := Jobs.new()
+	upgraded.restore(cfg)
+	return upgraded
 
 static func _night() -> Jobs:
 	var jobs := _readers()
@@ -36,7 +49,7 @@ static func _night() -> Jobs:
 
 # Unit fixtures can represent prior deployments even on the fixed tutorial order.
 static func _grant(jobs: Jobs, key: String) -> bool:
-	return jobs.lab.purchase(key,jobs.balance_tenths())
+	return jobs.lab.purchase(key,jobs.balance_hundredths())
 
 static func _both(d: Dictionary, id: int) -> void:
 	for i in 2:
@@ -47,19 +60,21 @@ static func verify(check: Callable) -> void:
 	var jobs := Jobs.new()
 	check.call(not jobs.train("index") and not jobs.train("top") and not jobs.train("slots"),"no initial upgrades")
 	_solve_lookup(jobs,0)
-	check.call(jobs.balance_tenths()==20 and jobs.lab.events.pending.is_empty(),"no first-question grant")
+	check.call(jobs.balance_hundredths()==30 and not _grant(jobs,"floor") and jobs.lab.events.pending.is_empty(),"no first-question grant")
+	jobs=_legacy_credit(jobs,{"Q-001":20})
 	jobs.accept()
 	jobs.begin(jobs.tasks[1])
-	check.call(_grant(jobs,"index") and not _grant(jobs,"index") and jobs.balance_tenths()==0,"one exact debit")
+	check.call(_grant(jobs,"floor") and not _grant(jobs,"floor") and jobs.balance_hundredths()==100,"one exact debit")
 	check.call(not _grant(jobs,"expand") and not _grant(jobs,"beam"),"no credit or early company research")
 	jobs.begin(jobs.tasks[2])
-	check.call("index" in jobs.note().skills and jobs.notes["Q-002"].skills.is_empty(),"new abilities stay out of active drafts")
+	check.call("floor" in jobs.note().skills and jobs.notes["Q-002"].skills.is_empty(),"new abilities stay out of active drafts")
 	jobs=_resume(jobs)
-	check.call(jobs.balance_tenths()==0 and jobs.lab.owned==["index"] and jobs.notes["Q-002"].skills.is_empty(),"ledger and skills survive save")
+	check.call(jobs.balance_hundredths()==100 and jobs.lab.owned==["floor"] and jobs.notes["Q-002"].skills.is_empty(),"ledger and skills survive save")
 	_solve_lookup(jobs,1)
-	var balance := jobs.balance_tenths()
+	jobs=_legacy_credit(jobs,{"Q-001":20,"Q-002":23},["floor"])
+	var balance := jobs.balance_hundredths()
 	check.call(jobs.lab.offered and jobs.lab.profile=="" and jobs.lab.unlocked.is_empty(),"second question proposes but never installs")
-	check.call(_grant(jobs,"beam") and not _grant(jobs,"top") and jobs.balance_tenths()==balance and jobs.lab.chance()==15,"one exclusive free profile")
+	check.call(_grant(jobs,"beam") and not _grant(jobs,"top") and jobs.balance_hundredths()==balance and jobs.lab.chance()==15,"one exclusive free profile")
 	check.call(not _grant(jobs,"verify") and _grant(jobs,"rag") and jobs.lab.chance()==45,"independent branches and prerequisites")
 	_solve_lookup(jobs,2)
 	jobs.accept()
@@ -72,8 +87,8 @@ static func verify(check: Callable) -> void:
 		var pool := Rules.choices(d,d.page,i)
 		check.call(pool.size()==3 and 0 in pool and Rules.choices(_resume(jobs).note(),d.page,i)==pool,"same initial options on reload")
 	var lab := Lab.new()
-	check.call(not lab.purchase("decode",100) and lab.chance()==0 and lab.purchase("rag",20) and lab.chance()==30,"RAG first tier")
-	check.call(lab.purchase("decode",40) and lab.chance()==60,"decoding rate")
+	check.call(not lab.purchase("decode",1000) and lab.chance()==0 and lab.purchase("rag",200) and lab.chance()==30,"RAG first tier")
+	check.call(lab.purchase("decode",400) and lab.chance()==60,"decoding rate")
 	lab.offered=true
 	check.call(lab.purchase("beam",0) and lab.chance()==75,"beam bonus after decoding")
 	_updates(check)
@@ -84,7 +99,8 @@ static func verify(check: Callable) -> void:
 static func _upgrade_night(check: Callable) -> void:
 	# 0.14 and 0.15 saved an unpaid list alongside applied skills.
 	var run := _night()
-	check.call(run.train("index") and run.balance_tenths()==46,"confirmed purchase is charged at night")
+	run=_legacy_credit(run,{"Q-001":20,"Q-002":23,"Q-003":23},["index"])
+	check.call(run.lab.owned==Lab.LOOKUP and run.balance_hundredths()==460 and not run.train("index"),"former index includes all prerequisites without repricing")
 	var cfg := ConfigFile.new()
 	run.store(cfg)
 	cfg.set_value("research","plan",["expand","beam"])
@@ -92,12 +108,44 @@ static func _upgrade_night(check: Callable) -> void:
 	cfg.set_value("research","interest_book","A-12")
 	var copy := Jobs.new()
 	copy.restore(cfg)
-	check.call(copy.exhausted() and copy.lab.owned==["index"] and copy.lab.profile=="" and copy.balance_tenths()==46,"old unpaid choices discarded and paid skills kept")
+	check.call(copy.exhausted() and copy.lab.owned==Lab.LOOKUP and copy.lab.profile=="" and copy.balance_hundredths()==460,"old unpaid choices discarded and paid skills kept")
 	var current := ConfigFile.new()
 	copy.store(current)
 	for key in ["plan","interests","interest_book"]:
 		check.call(not current.has_section_key("research",key),"removed obsolete key "+key)
-	check.call(copy.next_day() and copy.balance_tenths()==46 and copy.lab.profile=="" and copy.lab.owned==["index"],"opening cannot commit legacy choices")
+	check.call(copy.next_day() and copy.balance_hundredths()==460 and copy.lab.profile=="" and copy.lab.owned==Lab.LOOKUP,"opening cannot commit legacy choices")
+
+	# A v0.18 purchase included tab switching and local search for 2 P.
+	var older := _readers()
+	older.begin(older.tasks[3])
+	var saved := ConfigFile.new()
+	older.store(saved)
+	saved.set_value("research","owned",["floor","match_title"])
+	saved.set_value("research","paid",{"floor":100,"match_title":200})
+	var notes: Dictionary=saved.get_value("library","notes")
+	notes[older.current().id].skills=["floor","match_title"]
+	saved.set_value("library","notes",notes)
+	var split := Jobs.new()
+	split.restore(saved)
+	for i in 2:
+		check.call(split.lab.owned==["floor","facets","match_title"] and split.balance_hundredths()==360,"filters and matching together still cost two points")
+		check.call(split.note().skills==split.lab.owned,"existing title searches retain tabs in the active turn")
+		split=_resume(split)
+
+	# Simulate v0.17 with both a closed day and a reward on the current day.
+	var prior := Jobs.new()
+	prior.new_run(Jobs.new(),3101)
+	for i in prior.tasks.size(): _solve_lookup(prior,i)
+	prior.next_day()
+	_solve_lookup(prior,0)
+	for record in prior.history.values(): record[1]=20
+	var upgraded := _legacy_credit(prior,{"Q-006":20},["index","expand"])
+	for i in 2:
+		upgraded=_resume(upgraded)
+		check.call(upgraded.carried_hundredths==1000 and upgraded.earned_hundredths()==1200 and upgraded.balance_hundredths()==600,"old history, daily rewards and purchase prices scale exactly once")
+		check.call(upgraded.lab.owned==Lab.LOOKUP+["expand"] and upgraded.lab.visible_keys()==Lab.LOOKUP,"early expansion works without disclosing future requests")
+	_solve_lookup(upgraded,1)
+	check.call(_resume(upgraded).balance_hundredths()==600+Jobs._maximum_hundredths(upgraded.tasks[1]),"new rewards alongside old credit")
 
 # Earn the actual cost through the random generator, save a rewritten draft
 # and submit it with the same grading rules as a hand-picked original.
@@ -108,11 +156,16 @@ static func _live_campaign(check: Callable) -> void:
 	for i in jobs.tasks.size():
 		jobs.begin(jobs.tasks[i])
 		check.call(preload("res://rotation_checks.gd")._solve(jobs),"reference solution on generated run")
-	var funds := jobs.balance_tenths()
+	for day in 2:
+		check.call(jobs.next_day(),"earn another day of budget for advanced research")
+		for i in jobs.tasks.size():
+			jobs.begin(jobs.pending()[0])
+			check.call(preload("res://rotation_checks.gd")._solve(jobs),"earn research from live missions")
+	var funds := jobs.balance_hundredths()
 	check.call(jobs.train("rag") and jobs.train("decode") and jobs.train("top") and not jobs.train("beam"),"complete both levels and one profile")
-	check.call(jobs.balance_tenths()==funds-60 and jobs.lab.owned==["rag","decode"] and jobs.lab.profile=="top","all selections are paid and active immediately")
+	check.call(jobs.balance_hundredths()==funds-600 and jobs.lab.owned==["rag","decode"] and jobs.lab.profile=="top","all selections are paid and active immediately")
 	jobs=_resume(jobs)
-	check.call(jobs.next_day() and jobs.balance_tenths()==funds-60 and jobs.lab.profile=="top" and not jobs.next_day(),"no second debit at opening")
+	check.call(jobs.next_day() and jobs.balance_hundredths()==funds-600 and jobs.lab.profile=="top" and not jobs.next_day(),"no second debit at opening")
 	var used := false
 	for i in jobs.tasks.size():
 		if not used and jobs.tasks[i].has("kind"):
@@ -128,29 +181,30 @@ static func _live_campaign(check: Callable) -> void:
 				Rules.pick(d,4 if j==0 else 0)
 				if task.kind==4: d.checked.append(Texts.shelf(d.page))
 			var saved := _resume(jobs)
-			check.call(d==saved.note() and saved.lab.owned==["rag","decode"] and saved.balance_tenths()==jobs.balance_tenths(),"rotating draft, constrained wording and exact balance restored")
+			check.call(d==saved.note() and saved.lab.owned==["rag","decode"] and saved.balance_hundredths()==jobs.balance_hundredths(),"rotating draft, constrained wording and exact balance restored")
 			jobs=saved
 			check.call(jobs.submit().score==100,"ordinary scoring on new campaign after reload")
 			used=true
 		else:
 			jobs.begin(jobs.tasks[i])
 			check.call(preload("res://rotation_checks.gd")._solve(jobs),"reference solution on generated run")
-	check.call(used and jobs.done.size()==jobs.tasks.size() and jobs.train("index"),"funded research also works between batches")
+	check.call(used and jobs.done.size()==jobs.tasks.size() and jobs.train("floor"),"funded research also works between batches")
 
 	_continuation(check,jobs)
 
 static func _continuation(check: Callable, jobs: Jobs) -> void:
 	var delays := 0
+	var final_staff := jobs.lab.staff_ids.size()+4
 	for cycle in range(1,5):
 		var before := jobs.tasks.map(func(t): return t.signature)
-		var budget := jobs.balance_tenths()
+		var budget := jobs.balance_hundredths()
 		var offset := jobs.history.size()+jobs.tasks.size()
 		var totals := jobs.patron_totals()
 		check.call(jobs.exhausted() and jobs.pending().is_empty(),"night has no pending requests")
 		jobs=_resume(jobs)
 		check.call(jobs.next_day() and not jobs.next_day(),"open once and only once")
 		jobs=_resume(jobs)
-		check.call(jobs.patron_totals()==totals and jobs.balance_tenths()==budget and jobs.lab.profile=="top" and "index" in jobs.lab.owned,"carry outcomes, budget and abilities across batches")
+		check.call(jobs.patron_totals()==totals and jobs.balance_hundredths()==budget and jobs.lab.profile=="top" and "floor" in jobs.lab.owned,"carry outcomes, budget and abilities across batches")
 		check.call(jobs.collection.records.size()==324 and jobs.tasks.all(func(t):return t.signature not in before),"new questions on the same collection")
 		check.call(jobs.pending().size()==1 and jobs.current().id=="Q-%03d" % (offset+1),"unique IDs, one opening inquiry")
 		for i in jobs.tasks.size():
@@ -160,7 +214,7 @@ static func _continuation(check: Callable, jobs: Jobs) -> void:
 				delays+=1
 			else: check.call(preload("res://rotation_checks.gd")._solve(jobs),"continuation is playable")
 	var totals := jobs.patron_totals()
-	check.call(totals.resolved+totals.timed_out==jobs.history.size()+jobs.tasks.size()-6 and totals.departed==0 and jobs.lab.staff_ids.size()==6,"separate lifetime patron and staff counters")
+	check.call(totals.resolved+totals.timed_out==jobs.history.size()+jobs.tasks.size()-final_staff and totals.departed==0 and jobs.lab.staff_ids.size()==final_staff,"separate lifetime patron and staff counters")
 	check.call(jobs.lab.events.pending.count("slots")==1 and jobs.lab.delays.size()==delays,"linked event issued once across batches")
 	var saved := ConfigFile.new()
 	jobs.store(saved)
@@ -225,7 +279,7 @@ static func _updates(check: Callable) -> void:
 
 static func _generation(check: Callable) -> void:
 	var jobs := _readers()
-	check.call(_grant(jobs,"rag") and _grant(jobs,"decode") and _grant(jobs,"top") and jobs.balance_tenths()==6,"advanced price and Top-k")
+	check.call(_grant(jobs,"rag") and _grant(jobs,"decode") and _grant(jobs,"top") and jobs.balance_hundredths()==60,"advanced price and Top-k")
 	jobs.begin(jobs.tasks[3])
 	var d := jobs.note()
 	d.page="a6"

@@ -82,6 +82,30 @@ static func on_floor(id: String, floor_index: int) -> bool:
 		if shelf in area.shelves: return true
 	return false
 
+# Curated alternatives stay on the same floor. Ordering conveys no rank.
+const NEARBY := {
+	"C-11":"P-11", "C-12":"P-12", "C-13":"P-11",
+	"N-11":"N-12", "N-12":"N-11", "N-13":"P-13",
+	"P-11":"C-13", "P-12":"C-12", "P-13":"N-13",
+	"A-11":"A-12", "A-12":"Y-11", "A-13":"Y-12",
+	"Y-11":"L-11", "Y-12":"A-13", "Y-13":"Y-12",
+	"L-11":"Y-11", "L-12":"L-13", "L-13":"L-11",
+	"S-20":"S-22", "S-21":"R-23", "S-22":"S-20",
+	"H-21":"R-21", "H-22":"H-23", "H-23":"H-22",
+	"R-21":"H-21", "R-22":"R-21", "R-23":"S-21"
+}
+
+# Only derived hints are gated. Public signs and inspected records are facts.
+static func lookup_clue(id: String, skills: Array) -> String:
+	if "floor" not in skills: return ""
+	var shelf := stack(id)
+	var clue := room_label(shelf).get_slice(" ",0)
+	if "topic" in skills:
+		var pair := [book(shelf).topic,book(NEARBY[shelf]).topic]
+		pair.sort()
+		clue+="  ·  후보  "+" / ".join(pair)
+	return clue
+
 static func room_label(id: String) -> String:
 	var shelf := stack(id)
 	for f in FLOORS.size():

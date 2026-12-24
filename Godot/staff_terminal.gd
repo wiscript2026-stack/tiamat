@@ -339,10 +339,6 @@ func _manual() -> void:
 	label(tab.title,316,265,22,WHITE,bold)
 	label("%d건" % tab.rows.size(),448,265,16,SKY)
 	if editor: _button("switch",Rect2(937,245,141,41),"SQL 조회  ›",true)
-	elif not game.PRACTICE:
-		strip(Rect2(885,245,193,41),Color("0a192e"),8,EDGE)
-		label("기초 SQL 연구 필요",931,265,15,SKY,bold)
-		padlock(Vector2(909,265),SKY,.78)
 	var hint := "행을 눌러 근거를 고정하세요. 다시 누르면 해제됩니다."
 	match d.table:
 		"pickup": hint="회수할 책을 고정하세요. 대기가 있으면 다음 예약자에게, 없으면 일반 서가로 보냅니다."

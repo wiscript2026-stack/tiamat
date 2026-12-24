@@ -65,8 +65,8 @@ func prepare(skill: String) -> void:
 	examples.clear()
 	if key not in Lab.SQL:
 		var order := Lab.READING.duplicate()
-		if key=="index": order=["lookup"]
-		elif key=="expand": order.append("lookup")
+		if key in Lab.LOOKUP: order=["lookup"]
+		elif key=="expand" and "index" in game.jobs.lab.owned: order.append("lookup")
 		elif key in ["verify","decode"]: order=["recommend","summary","title"]
 		elif key=="beam": order=["summary","title","recommend"]
 		examples=order.filter(func(kind): return kind in game.jobs.lab.received)
@@ -98,7 +98,9 @@ func _reset(applied: bool) -> void:
 	jobs.tasks=[Jobs.TASKS[index].duplicate(true)]
 	jobs.arrivals=[1]
 	var lab := jobs.lab
-	if key in Lab.PARENT: lab.owned.append(Lab.PARENT[key])
+	if key=="index": lab.owned.append_array(Lab.LOOKUP.slice(0,-1))
+	elif example=="lookup" and key=="expand": lab.owned.append_array(Lab.LOOKUP)
+	else: lab.owned.append_array(Lab.prerequisites(key))
 	# Show the combined rate when a generation upgrade and Beam Search coexist.
 	if key=="beam":
 		for skill in ["rag","decode"]:
@@ -115,8 +117,18 @@ func _reset(applied: bool) -> void:
 	# of a player's actual candidates. The UI shows the real rates.
 	lab.start(task,data,threshold if key in ["rag","beam"] else 100)
 	if example=="lookup":
-		data.area=0
-		data.browse={"floor":0,"area":0,"open":true,"query":"밤하늘" if key=="index" else "별빛"}
+		if key in ["facets","match_title"]:
+			data.floor=2
+			data.area=0
+			data.browse={"floor":2,"area":0,"open":true,
+				"stack":"S-21" if key=="facets" and after else "",
+				"query":"밤하늘 지도" if key=="match_title" and after else ""}
+		elif key=="index" or key=="expand":
+			# Before indexing the same title has no match in the arts room.
+			data.floor=2
+			data.area=2
+			data.browse={"floor":2,"area":2 if key=="index" and not after else -1,
+				"open":true,"query":"밤하늘 지도" if key=="index" else "별빛"}
 		# Show the actual page containing the example book without reordering results.
 		if key=="expand" and after:
 			var found := jobs.collection.search(data.browse.query,true)
@@ -313,7 +325,14 @@ func _focus() -> void:
 	if not after: return
 	if room=="staff": return
 	if room=="library":
-		if example=="lookup" and not page.reply.visible: _outline(page.stacks.SEARCH if page.stacks.visible else page.SEARCH)
+		if example=="lookup" and not page.reply.visible:
+			if key in ["floor","topic"]:
+				if not page.stacks.visible: _outline(Rect2(1224,131,225,28))
+			elif key=="facets":
+				if page.stacks.visible: _outline(page.stacks._chip(1).merge(page.stacks._chip(3)))
+			elif page.stacks.visible:
+				if page.stacks.searchable: _outline(page.stacks.SEARCH)
+			elif page._enabled("search"): _outline(page.SEARCH)
 		return
 	if page.mode=="review":
 		if key=="nli": _outline(Rect2(810,490,580,113))
@@ -345,6 +364,11 @@ func _hint() -> String:
 		return "조회문을 바꾸고 실행해 보세요. 결과 행을 누르면 원본 기록을 고정할 수 있습니다."
 	if not after: return "같은 문의에서 ‘연구 후’를 눌러 달라지는 부분을 확인해 보세요."
 	if room=="library":
+		if example=="lookup" and not page.reply.visible:
+			if key=="floor": return "질문 옆에 3층이 표시돼요. 평면도에서 층을 바꿔 보세요."
+			if key=="topic": return "사진과 천문 중 어느 서가에 있을까요? 3층의 두 자료실을 비교해 보세요."
+			if key=="facets": return "분류 탭을 누르면 선택한 서가의 책만 보여요. ‘자료실 전체’와 ‘천문’을 번갈아 눌러 보세요."
+			if key=="match_title": return "자연과학실의 제목만 검색해요. 다른 방으로 이동하면 그 방의 책만 찾을 수 있어요."
 		if example=="lookup" and key=="expand" and page.stacks.visible and page.stacks.entry.text=="별빛" and "S-21" in page.stacks._visible_ids(): return "‘별빛’과 관련된 ‘하늘’까지 검색해 『밤하늘 지도』를 찾았어요."
 		if page.reply.visible: return "선택한 책의 위치와 대출 정보를 확인해 보세요."
 		if page.stacks.visible:

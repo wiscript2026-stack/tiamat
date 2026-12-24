@@ -123,7 +123,7 @@ func budget_receipt(box: Rect2) -> void:
 	strip(box,Color(tint,.065),9,Color(tint,.26))
 	budget_icon(Vector2(x+26,y),tint)
 	label("파라미터 예산",x+47,y,BODY,WHITE,bold)
-	label(("+%.1f P" if reward>0 else "%.1f P") % (reward/10.0),x+160,y,20,tint,mono)
+	label(("+%.2f P" if reward>0 else "%.2f P") % (reward/100.0),x+160,y,20,tint,mono)
 	label(reason,end-300,y,15,PALE,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,156)
 	draw_line(Vector2(end-126,y-9),Vector2(end-126,y+9),Color(DIM,.42))
 	label("운영 종료" if jobs.exhausted() else "대기 임무  %d건" % jobs.pending().size(),end-112,y,SMALL,DIM,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,94)

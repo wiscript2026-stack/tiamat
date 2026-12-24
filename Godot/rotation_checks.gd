@@ -62,7 +62,7 @@ static func _roundtrip(jobs: Jobs) -> bool:
 	jobs.store(config)
 	var loaded := Jobs.new()
 	loaded.restore(config)
-	return loaded.tasks==jobs.tasks and loaded.collection.records==jobs.collection.records and loaded.collection.shelves==jobs.collection.shelves and loaded.pending()==jobs.pending() and loaded.active==jobs.active and loaded.awards_tenths==jobs.awards_tenths and loaded.notes.get(loaded.current().id)==jobs.notes.get(jobs.current().id)
+	return loaded.tasks==jobs.tasks and loaded.collection.records==jobs.collection.records and loaded.collection.shelves==jobs.collection.shelves and loaded.pending()==jobs.pending() and loaded.active==jobs.active and loaded.awards_hundredths==jobs.awards_hundredths and loaded.notes.get(loaded.current().id)==jobs.notes.get(jobs.current().id)
 
 # Rebuild the mixed opening used by version 2 saves. Keep every legacy
 # combination under test even though new games now start with lookups.
@@ -140,7 +140,7 @@ static func verify(check: Callable) -> void:
 				if not _solve(run):
 					check.call(false,"unsolvable "+run.current().signature)
 					return
-		check.call(run.pending().is_empty() and run.awards_tenths.size()==run.tasks.size() and (run.balance_tenths()==tiers.reduce(func(p,t): return p+20+3*(t-1),0) if n%3==0 else run.balance_tenths()==0),"settlement %d" % n)
+		check.call(run.pending().is_empty() and run.awards_hundredths.size()==run.tasks.size() and (run.balance_hundredths()==tiers.reduce(func(p,t): return p+30+10*(t-1),0) if n%3==0 else run.balance_hundredths()==0),"settlement %d" % n)
 		counts[n%3]=run.patron_totals()[["resolved","timed_out","departed"][n%3]]==run.tasks.size()-1
 		prev=run
 	check.call(counts[0] and counts[1] and counts[2],"staff reports excluded from patron counters")

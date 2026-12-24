@@ -30,7 +30,7 @@ static func verify(check: Callable) -> void:
 		else:
 			check.call(staff.size()==1 and not run.tasks[0].has("staff") and staff[0].date==run.days.today and [1,2,3,4].all(func(k): return k in kinds) and (size<7 or kinds.count(1)>1),"daily mix")
 		check.call(run.clock()=="09:30" and run.days.today==Days.shift(Days.FIRST,i) and run.days.day_number()==i+1 and run.pending().size()==1 and run.current().id=="Q-%03d" % (total+1),"morning date and next ID")
-		check.call(run.collection.shelves==shelves and run.carried_tenths==income and not run.next_day(),"stable catalog, budget and date")
+		check.call(run.collection.shelves==shelves and run.carried_hundredths==income and not run.next_day(),"stable catalog, budget and date")
 		if i==17: check.call(run.days.today=="2020-10-01" and run.days.weekday()=="목","October opening")
 		if i==4: check.call(run.collection.status("A-12")=="대출 가능","loan returned after September 17")
 		for n in size:
@@ -60,20 +60,20 @@ static func verify(check: Callable) -> void:
 				check.call(false,"clock advances once per terminal outcome")
 				return
 		total+=size
-		income=run.earned_tenths()
+		income=run.earned_hundredths()
 		check.call(run.pending().is_empty() and run.clock()=="18:00" and not run.advance_response(120000),"night has no response timer")
 		if i<=1:
 			check.call(not run.train("nli") and not run.lab.offered and not run.train("beam"),"no profile before reading")
 		if i==2:
 			check.call(run.lab.offered and run.train("beam") and not run.train("top") and run.train("nli") and not run.train("verify"),"first reading unlocks one free profile and NLI")
-			check.call(run.lab.owned==["nli"] and run.lab.profile=="beam" and run.balance_tenths()==income-20,"immediate changes at night")
-		if i==3:
-			check.call(not run.train("nli") and run.train("verify") and run.lab.spent()==60,"buy a newly unlocked child, never buy its parent twice")
-		if i==4: check.call(run.lab.owned==["nli","verify"] and run.lab.spent()==60,"no morning charge")
+			check.call(run.lab.owned==["nli"] and run.lab.profile=="beam" and run.balance_hundredths()==income-200,"immediate changes at night")
+		if i==3: check.call(not run.train("nli"),"never buy the same research twice")
+		if i==4: check.call(run.train("verify") and run.lab.spent()==600,"buy the child after saving enough budget")
+		if i==5: check.call(run.lab.owned==["nli","verify"] and run.lab.spent()==600,"no morning charge")
 		var saved := Checks._resume(run)
-		check.call(saved.exhausted() and saved.balance_tenths()==run.balance_tenths() and saved.lab.owned==run.lab.owned and saved.lab.profile==run.lab.profile and saved.days.upcoming==run.days.upcoming,"night roundtrip")
+		check.call(saved.exhausted() and saved.balance_hundredths()==run.balance_hundredths() and saved.lab.owned==run.lab.owned and saved.lab.profile==run.lab.profile and saved.days.upcoming==run.days.upcoming,"night roundtrip")
 		run=saved
-		check.call(run.next_day() and run.balance_tenths()==income-run.lab.spent(),"opening never spends more P")
+		check.call(run.next_day() and run.balance_hundredths()==income-run.lab.spent(),"opening never spends more P")
 	check.call(total==180 and run.history.size()==180 and run.lab.staff_ids.size()==26,"thirty days of distinct outcomes")
 	_dates(check)
 	_old_save(check)
