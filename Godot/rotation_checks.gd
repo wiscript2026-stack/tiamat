@@ -6,14 +6,18 @@ const Catalog := preload("res://catalog.gd")
 const Rules := preload("res://reading_rules.gd")
 const Texts := preload("res://excerpts.gd")
 
-static func answer(task: Dictionary) -> Array:
-	if task.kind!=4: return task.answer
-	for p in task.roles[0]:
-		for q in task.roles[1]:
-			var a := Texts.shelf(p)
-			var b := Texts.shelf(q)
-			if a!=b and task.loans[a]=="대출 가능" and task.loans[b]=="대출 가능": return [p,q]
-	return []
+static func _valid_key(run: Jobs) -> bool:
+	var t := run.current()
+	var d := run.note().duplicate(true)
+	var key := preload("res://developer_answer.gd").new(run)
+	if key.draft.is_empty() or key.rows.is_empty() or run.note()!=d: return false
+	d.merge(key.draft,true)
+	if run.is_staff(): return Jobs.Staff.ready(t,d) and Jobs.Staff.evaluate(t,d).score==100
+	if run.is_reading():
+		for i in 2:
+			if d.picks[i] not in Rules.choices(d,d.sources[i],i): return false
+		return Rules.evaluate(t,d).score==100
+	return d.place==t.target and d.loan==t.target
 
 static func _solve(jobs: Jobs) -> bool:
 	var t := jobs.current()
@@ -33,7 +37,7 @@ static func _solve(jobs: Jobs) -> bool:
 				d.cause=report.cause
 		if not Jobs.Staff.ready(t,d): return false
 	elif jobs.is_reading():
-		var solution := answer(t)
+		var solution := Rules.solution(t)
 		if solution.size()!=2: return false
 		for i in 2:
 			if solution[i] not in t.pages: return false
@@ -130,6 +134,9 @@ static func verify(check: Callable) -> void:
 				check.call(false,"invalid queue size")
 				return
 			run.begin(queue.back() if n%2 else queue.front())
+			if not _valid_key(run):
+				check.call(false,"invalid developer key "+run.current().signature)
+				return
 			run.advance_response(2831)
 			if n<6: check.call(_roundtrip(run),"resume out of order %d/%d" % [n,i])
 			if n%3==1:

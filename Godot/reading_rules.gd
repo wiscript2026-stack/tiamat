@@ -185,6 +185,18 @@ static func issue(task: Dictionary, d: Dictionary) -> String:
 static func _loan(task: Dictionary, code: String) -> String:
 	return task.loans[code] if task.has("loans") else Catalog.status(code)
 
+# One fully supported pair, including the fixed missions from older saves.
+static func solution(task: Dictionary) -> Array:
+	if task.kind!=4:
+		return task.get("answer",["a6","a18"] if task.kind==2 else ["y8","y42"])
+	var roles: Array=task.get("roles",ROLES)
+	for p in roles[0]:
+		for q in roles[1]:
+			var a := Texts.shelf(p)
+			var b := Texts.shelf(q)
+			if a!=b and _loan(task,a)=="대출 가능" and _loan(task,b)=="대출 가능": return [p,q]
+	return []
+
 static func evaluate(task: Dictionary, d: Dictionary) -> Dictionary:
 	var src: Array = d.sources
 	var ids: Array = d.picks.duplicate()
@@ -202,7 +214,7 @@ static func evaluate(task: Dictionary, d: Dictionary) -> Dictionary:
 	match task.kind:
 		2:
 			var title_ok: bool = Texts.shelf(src[0] if ids[0]>=0 else src[1])==task.get("target","A-12")
-			var answer: Array = task.get("answer",["a6","a18"])
+			var answer := solution(task)
 			extra = 40 if title_ok else 0
 			detail = "도서 식별  %d / 40" % extra
 			for i in 2:
@@ -220,7 +232,7 @@ static func evaluate(task: Dictionary, d: Dictionary) -> Dictionary:
 					feedback="이사 간 친구가 보냈다고요? 누가 누구에게 보냈는지 다시 봐 주세요."
 		3:
 			var core := []
-			var answer: Array=task.get("answer",["y8","y42"])
+			var answer := solution(task)
 			for i in 2:
 				if src[i] in answer and ids[i]==0 and src[i] not in core:
 					points[i]=30

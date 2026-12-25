@@ -172,7 +172,7 @@ static func _live_campaign(check: Callable) -> void:
 			jobs.begin(jobs.tasks[i])
 			var task := jobs.current()
 			var d := jobs.note()
-			var answer := preload("res://rotation_checks.gd").answer(task)
+			var answer := Rules.solution(task)
 			for j in 2:
 				d.slot=j
 				d.page=answer[j]
@@ -180,6 +180,7 @@ static func _live_campaign(check: Callable) -> void:
 				if j==0: Rules.rewrite(d,Rules.WORDS[d.page][0])
 				Rules.pick(d,4 if j==0 else 0)
 				if task.kind==4: d.checked.append(Texts.shelf(d.page))
+			check.call(preload("res://rotation_checks.gd")._valid_key(jobs),"developer key supports rewritten choices")
 			var saved := _resume(jobs)
 			check.call(d==saved.note() and saved.lab.owned==["rag","decode"] and saved.balance_hundredths()==jobs.balance_hundredths(),"rotating draft, constrained wording and exact balance restored")
 			jobs=saved

@@ -70,6 +70,10 @@ func _dialog(next: String) -> void:
 	hot=""
 	queue_redraw()
 
+func review_draft() -> void:
+	feedback=""
+	_dialog("review")
+
 func back() -> void:
 	if mode=="reply" and reply.ended: game.return_to_queue()
 	elif mode!="": _dialog("")
@@ -95,6 +99,7 @@ func handle(e: InputEvent) -> void:
 		if editor and editor.has_focus(): return
 		if mode!="":
 			if mode=="reply" and e.keycode==KEY_ENTER: back()
+			elif mode=="review" and not game.PRACTICE and game.developer and e.keycode in [KEY_ENTER,KEY_KP_ENTER]: _act("send")
 			return
 		if e.keycode==KEY_R: _act("review")
 		if e.keycode in [KEY_LEFT,KEY_RIGHT]:
@@ -160,7 +165,7 @@ func _act(id: String) -> void:
 		"choice": d.action=int(arg)
 		"more","less": d.action=clampi(maxi(0,d.action)+(1 if id=="more" else -1),0,9)
 		"review":
-			if Staff.ready(task,d): _dialog("review")
+			if Staff.ready(task,d): review_draft()
 			elif task.staff in Reports.KINDS: feedback=Reports.pending_step(task,d)
 			else: feedback="각 장부에서 근거를 고정하고 판단을 선택하세요."
 		"send":
@@ -275,7 +280,7 @@ func _draw() -> void:
 		keycap("1–6","기록 고정",334,855,SKY)
 	keycap("R","보고서 검토",544,855,SKY)
 	if feedback!="": _fit(feedback,720,855,830,16,GOLD)
-	else: label("연습용 자료" if game.PRACTICE else "조사 내용 자동 저장",1230,855,15,SKY,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,320)
+	else: label("연습용 자료" if game.PRACTICE else "일반 모드 전환 시 저장" if game.developer else "조사 내용 자동 저장",1230,855,15,SKY,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,320)
 	if mode!="":
 		targets.clear()
 		inserts.clear()
@@ -637,7 +642,7 @@ func _review() -> void:
 	else:
 		label("검토 의견만 전송합니다. 원본 장부와 소장 상태는 바뀌지 않습니다.",462,574,16,SKY)
 		_button("back",Rect2(462,649,224,53),"돌아가기")
-		_button("send",Rect2(700,649,438,53),"미리보기 종료" if game.PRACTICE else "사서에게 전송",true)
+		_button("send",Rect2(700,649,438,53),"미리보기 종료" if game.PRACTICE else "사서에게 전송    Enter" if game.developer else "사서에게 전송",true)
 
 func _sheet(title: String,sub: String) -> void:
 	strip(Rect2(364,121,872,658),PANEL,18,EDGE)

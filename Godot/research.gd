@@ -193,7 +193,7 @@ func store(cfg: ConfigFile) -> void:
 	events.store(cfg)
 	for key in ["owned","paid","received","presented","reviewed","offered","recommended","profile","guaranteed","used","low","invented","delays","unlocked","reason","authorized","staff_ids","verified_reports","sql_practiced","recent_query","template"]:
 		var v = get(key)
-		cfg.set_value("research",key,v.duplicate() if v is Array else v)
+		cfg.set_value("research",key,v.duplicate() if v is Array or v is Dictionary else v)
 
 static func _list(cfg: ConfigFile, key: String, valid: Array) -> Array:
 	var raw = cfg.get_value("research",key,[])

@@ -119,6 +119,14 @@ func _open_slot(i: int) -> void:
 	data.slot=i
 	if data.picks[i]>=0: data.page=data.sources[i]
 
+func review_draft(focus := "send") -> void:
+	tools.close()
+	result={}
+	mode="review"
+	game.save()
+	game.audio.play("receive")
+	_refresh(focus)
+
 func _act(key: String) -> void:
 	if not targets.has(key): return
 	var sound := "move"
@@ -131,9 +139,8 @@ func _act(key: String) -> void:
 			_map()
 			return
 		"review":
-			mode="review"
-			focus="edit"
-			sound="receive"
+			review_draft("edit")
+			return
 		"send":
 			if game.PRACTICE:
 				game.return_to_queue()
@@ -414,7 +421,7 @@ func _footer() -> void:
 			_text(Rules.sentence(task,data,i),x+20,811,555,BODY,WHITE,24,true)
 	_button("review",REVIEW,"답변 검토",true)
 	if not game.PRACTICE:
-		label("자동 저장됨" if not game.save_error else "저장 실패",1332,843,SMALL,SKY if not game.save_error else GOLD,ui_font,HORIZONTAL_ALIGNMENT_CENTER,220)
+		label("일반 모드 전환 시 저장" if game.developer else "자동 저장됨" if not game.save_error else "저장 실패",1332,843,SMALL,SKY if not game.save_error else GOLD,ui_font,HORIZONTAL_ALIGNMENT_CENTER,220)
 	keycap("Esc","연구 트리" if game.PRACTICE else "메인 콘솔",49,879,SKY)
 	keycap("↑ ↓","대목",206,879,SKY)
 	keycap("← →","답변 칸",344,879,SKY)

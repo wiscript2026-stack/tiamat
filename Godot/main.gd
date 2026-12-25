@@ -10,6 +10,7 @@ const Reader = preload("res://reading.gd")
 const ResponseWarning = preload("res://response_warning.gd")
 const Timeout = preload("res://timeout.gd")
 const Assignments = preload("res://assignments.gd")
+const DeveloperPanel = preload("res://developer_panel.gd")
 const SAVE := "user://tiamat.cfg"
 const PRACTICE := false
 const CHECKPOINT_MS := 5_000
@@ -27,6 +28,7 @@ var page
 var testing := false
 var save_error := false
 var tutorial_order := false
+var developer: DeveloperPanel
 
 func _ready() -> void:
 	testing = OS.get_cmdline_user_args().has("--self-test")
@@ -63,13 +65,29 @@ func restore(path: String) -> void:
 
 func save(path := SAVE) -> void:
 	if path==SAVE: checkpoint_ms=last_tick_ms+CHECKPOINT_MS
-	if testing and path == SAVE: return
+	if developer or (testing and path==SAVE): return
 	var cfg := ConfigFile.new()
 	for key in settings: cfg.set_value("settings",key,settings[key])
 	cfg.set_value("save","stage",progress)
 	cfg.set_value("save","answers",answers)
 	jobs.store(cfg)
 	save_error = cfg.save(path) != OK
+
+# Keep the live page and its turn clock. Leaving developer mode resumes
+# autosaves with the current run, including any progress made while testing.
+func toggle_developer() -> void:
+	if not developer:
+		developer=DeveloperPanel.new()
+		add_child(developer)
+		developer.start(self)
+		developer.refresh()
+	else:
+		remove_child(developer)
+		developer.queue_free()
+		developer=null
+		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+		save()
+	page.queue_redraw()
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_WM_CLOSE_REQUEST and (room in ["library","reading","staff"] or jobs.exhausted()):
@@ -79,13 +97,21 @@ func _notification(what: int) -> void:
 func _process(_delta: float) -> void:
 	_sync_response()
 
+func active_turn() -> bool:
+	return room in ["library","reading","staff"] and progress==room and not jobs.is_closed(jobs.active)
+
 # Use a monotonic clock. Check input too so a send arriving after the deadline
 # cannot beat the next frame. Entering the console suspends the active note.
 func _sync_response() -> bool:
-	if room not in ["library","reading","staff"] or progress!=room or jobs.is_closed(jobs.active): return false
+	if not active_turn(): return false
 	var now: int = ticks.call()
 	var ms := now-last_tick_ms
 	last_tick_ms=now
+	if _advance_response(ms): return true
+	if now>=checkpoint_ms: save()
+	return false
+
+func _advance_response(ms: int) -> bool:
 	var before: int = jobs.note().remaining_ms
 	if jobs.advance_response(ms):
 		go("timeout")
@@ -94,14 +120,29 @@ func _sync_response() -> bool:
 	warning.display(left)
 	if before>ResponseWarning.URGENT_MS and left<=ResponseWarning.URGENT_MS:
 		audio.play("warning")
-	if now>=checkpoint_ms: save()
 	return false
+
+func set_test_time(ms: int) -> void:
+	if not developer or not active_turn(): return
+	var data := jobs.note()
+	var target := clampi(ms,0,data.budget_ms)
+	# Rewinding does not rearm the per-turn warning counter. Moving forward,
+	# including a jump to zero, always runs the real deadline and settlement.
+	if target>data.remaining_ms: data.remaining_ms=target
+	_advance_response(data.remaining_ms-target)
+
+func review_test_answer(draft: Dictionary) -> void:
+	if not developer or not active_turn() or draft.is_empty(): return
+	jobs.note().merge(draft,true)
+	if jobs.is_reading() and room=="library": go("reading")
+	page.review_draft()
 
 func send_reply() -> Dictionary:
 	var result := jobs.submit()
 	warning.hide()
 	if result.ended:
 		progress="core"
+	if developer: developer.refresh(false)
 	return result
 
 func set_fullscreen(enabled: bool) -> void:
@@ -132,6 +173,7 @@ func return_to_queue() -> void:
 	if not jobs.exhausted(): page.missions.show_queue()
 
 func go(next: String) -> void:
+	var switching_views := developer and active_turn() and room!=next and next in ["library","reading"]
 	if is_instance_valid(page):
 		remove_child(page)
 		page.queue_free()
@@ -161,11 +203,21 @@ func go(next: String) -> void:
 		warning=ResponseWarning.new()
 		page.add_child(warning)
 		warning.start(self)
-		_sync_response()
+		if _sync_response(): return
+	if developer:
+		move_child(developer,-1)
+		developer.refresh(not switching_views)
 
 func _input(e: InputEvent) -> void:
 	if not is_instance_valid(page): return
 	if _sync_response(): return
+	if e is InputEventKey and e.pressed and e.keycode==KEY_F8:
+		if not e.echo: toggle_developer()
+		get_viewport().set_input_as_handled()
+		return
+	if developer and developer.consume(e):
+		get_viewport().set_input_as_handled()
+		return
 	if e is InputEventKey and e.pressed:
 		var focus := get_viewport().gui_get_focus_owner()
 		if (focus is LineEdit or focus is TextEdit) and e.keycode!=KEY_ESCAPE:

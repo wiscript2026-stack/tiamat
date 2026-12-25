@@ -221,10 +221,14 @@ func _activate(key: String) -> void:
 					elif data.loan=="": hot = "loan"
 					else: hot = "review"
 				_highlight()
-			"review":
-				hot = ""
-				_highlight()
-				reply.open()
+			"review": review_draft()
+
+func review_draft() -> void:
+	tools.close()
+	if stacks.visible: stacks.close()
+	hot = ""
+	_highlight()
+	reply.open()
 
 func _tab(step: int) -> void:
 	var options: Array[String] = []

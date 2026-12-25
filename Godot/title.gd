@@ -3,7 +3,7 @@ extends "res://view.gd"
 const PORTRAIT := preload("res://art/awakening.png")
 const TITLE := preload("res://art/title.svg")
 const ITEMS := ["게임 시작","이어하기","연구 기록","설정"]
-const OPTIONS := ["전체 소리","배경 음악","효과음","화면 움직임","전체 화면","타이틀로"]
+const OPTIONS := ["전체 소리","배경 음악","효과음","화면 움직임","전체 화면","개발자 모드","타이틀로"]
 const KEYS := ["muted","music","effects","motion","fullscreen"]
 const MENU := Rect2(137,429,394,68)
 const CONFIG := Rect2(137,294,600,66)
@@ -38,7 +38,7 @@ func _box(i: int) -> Rect2:
 	return Rect2(137+230*i,493,208,64)
 
 func _count() -> int:
-	return 4 if mode=="menu" else 6 if mode=="options" else 2
+	return ITEMS.size() if mode=="menu" else OPTIONS.size() if mode=="options" else 2
 
 func _locked(id: int) -> bool:
 	return mode=="menu" and id==1 and game.progress==""
@@ -82,7 +82,8 @@ func _press(id: int) -> void:
 				2: game.go("archive")
 				3: _switch("options")
 		"options":
-			if id==5: _switch("menu",3)
+			if id==6: _switch("menu",3)
+			elif id==5: game.toggle_developer()
 			elif id not in [1,2]: game.adjust(KEYS[id])
 		"reset","exit":
 			if id==0: _switch("menu")
@@ -209,13 +210,17 @@ func _menu() -> void:
 func _options() -> void:
 	label("TIAMAT   /   SYSTEM",137,183,17,MINT,mono)
 	label("설정",137,238,42,WHITE,bold)
-	for i in 6:
+	for i in OPTIONS.size():
 		var r:=_box(i)
 		var y:=r.get_center().y
 		draw_rect(r,Color("132f34cc") if selected==i else Color("0c212499"))
 		if selected==i: draw_rect(Rect2(r.position,Vector2(3,r.size.y)),MINT)
 		label(OPTIONS[i],159,y,20,MINT if selected==i else WHITE,ui_font)
-		if i==5: continue
+		if i==6: continue
+		if i==5:
+			keycap("F8","끄면 현재 진행을 저장합니다",329,y)
+			label("켜짐" if game.developer else "꺼짐",671,y,19,MINT if game.developer else DIM)
+			continue
 		var value=game.settings[KEYS[i]]
 		if i in [1,2]:
 			draw_rect(Rect2(366,y-2,280,4),Color("365054"))
@@ -229,7 +234,10 @@ func _options() -> void:
 func _confirm() -> void:
 	label("TIAMAT   /   SYSTEM",137,288,17,MINT,mono)
 	label("처음부터 시작할까요?" if mode=="reset" else "게임을 종료할까요?",137,352,40,WHITE,bold)
-	label("새 게임을 시작하면 대화, 임무 기록과 파라미터 예산이 초기화됩니다." if mode=="reset" else "진행 상황은 자동으로 저장됩니다.",137,422,19,PALE)
+	var info := "새 게임을 시작하면 대화, 임무 기록과 파라미터 예산이 초기화됩니다." if mode=="reset" else "진행 상황은 자동으로 저장됩니다."
+	if game.developer:
+		info="새 게임을 시작한 뒤 개발자 모드를 끄면 기존 저장을 덮어씁니다." if mode=="reset" else "지금 종료하면 개발자 모드에서 진행한 내용은 저장되지 않습니다."
+	label(info,137,422,19,PALE)
 	for i in 2:
 		var rect:=_box(i)
 		strip(rect,MINT if selected==i else Color("1a3538c0"),4)
