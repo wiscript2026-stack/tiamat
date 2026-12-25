@@ -56,13 +56,16 @@ func sql_open() -> bool:
 func _remember(kind: String) -> void:
 	if kind not in received: received.append(kind)
 
+func authorize_staff() -> void:
+	if authorized: return
+	authorized=true
+	events.post("staff")
+
 func receive(task: Dictionary, deployed: bool) -> void:
 	if task.has("staff"):
 		_remember(task.staff)
 		if deployed: _remember("sql_report")
-		if not authorized:
-			authorized=true
-			events.post("staff")
+		authorize_staff()
 	elif task.has("kind"):
 		_remember(READING[task.kind-2])
 	else:
@@ -74,6 +77,9 @@ func reading_seen() -> bool:
 func sql_visible() -> bool:
 	return "sql" in owned or REPORTS.any(func(t): return t in received)
 
+func profile_approved() -> bool:
+	return offered and "offer" not in events.pending
+
 # Derive the entire graph once from a single whitelist, including previews,
 # navigation and purchases. Old saves always retain their purchased nodes.
 func visible_keys() -> Array:
@@ -82,7 +88,7 @@ func visible_keys() -> Array:
 	if reading_seen():
 		keys.append_array(["nli","rag","expand"])
 		if "recommend" in received: keys.append_array(["verify","decode"])
-		if offered: keys.append_array(PROFILE)
+		if profile_approved(): keys.append_array(PROFILE)
 	if sql_visible():
 		keys.append("sql")
 		if "sql_report" in received:
@@ -135,7 +141,7 @@ func missing(key: String) -> Array:
 
 func available(key: String, funds: int) -> bool:
 	if gate(key)!="": return false
-	if key in PROFILE: return offered and profile==""
+	if key in PROFILE: return profile_approved() and profile==""
 	return (key in TREE or (key in SQL and sql_open())) and key not in owned and missing(key).is_empty() and funds>=COST[key]
 
 func spent() -> int:

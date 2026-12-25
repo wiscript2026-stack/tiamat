@@ -31,9 +31,8 @@ func handle(e: InputEvent) -> void:
 	if action=="research":
 		game.page.research._act("open")
 	elif action=="open" and game.jobs.next_day():
-		game.go("core")
-		game.page.missions.show_queue()
-		game.audio.play("receive")
+		game.return_to_queue()
+		if game.room=="core": game.audio.play("receive")
 
 func _badge() -> void:
 	var jobs=game.jobs

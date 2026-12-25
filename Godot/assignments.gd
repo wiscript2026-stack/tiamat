@@ -134,8 +134,12 @@ func next_day() -> bool:
 		history[id]=[outcome,awards_hundredths.get(id,0)]
 	tasks=order.tasks
 	arrivals=order.arrivals
+	# Announce access at opening. Only the actual arrival in _publish can
+	# reveal the staff research branch or the contents of a request.
 	for task in tasks:
-		if task.has("staff"): preferred_staff.erase(task.staff)
+		if task.has("staff"):
+			lab.authorize_staff()
+			preferred_staff.erase(task.staff)
 	more=false
 	reading_open=false
 	active=0

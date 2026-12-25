@@ -6,6 +6,12 @@
 
 ![TIAMAT 타이틀](./output/native-title.png)
 
+## 0.21.0 · 엔지니어 대화와 기록
+
+엔지니어 `tm_god`의 연락이 있으면 [개관 직후](./output/engineer-morning.png) 또는 [마지막 임무 결과를 확인한 뒤](./output/engineer-night.png)에 대화가 자동으로 열린다. 낮에 도착한 소식은 모아서 폐관 때 전달한다. 대화를 마치면 아침에는 임무 목록이, 저녁에는 야간 연구 콘솔이 열린다. 하이퍼파라미터는 승인 대화를 끝내야 연구 트리에 나타난다.
+
+메인 콘솔에서 **TM-0000**을 클릭하거나 `E`를 누르면 [대화 내역](./output/engineer-log.png)이 열린다. 첫 가동 때 나눈 인사와 이후 완료한 대화를 최신순으로 볼 수 있다. [내가 선택한 답변과 엔지니어의 설명](./output/engineer-history.png)도 그대로 남는다. 이전 버전에서 이미 읽은 업데이트는 원문이 저장되지 않아 [확인한 항목만 요약](./output/engineer-legacy.png)해 표시한다.
+
 ## 0.20.1 · 개발자 모드
 
 **F8**을 누르거나 [타이틀의 설정](./output/developer-settings.png)에서 **개발자 모드**를 켠다. 타이틀에서 켰다면 이어하기 또는 게임 시작을 선택한다.
@@ -62,7 +68,7 @@
 | --- | --- | --- |
 | 1 | [도서 조회 5건](./output/opening-first.png). 첫 두 이용자는 자료실 이름을 알려 준다. | 도서 조회 가지 공개. 층 분류 또는 패싯 탐색부터 연구한다. |
 | 2 | 조회 5~6건. 대출 중인 책과 관내 열람 자료를 한 권씩 확인한다. | 선행 조건에 따라 주제 분류 또는 문자열 매칭을 연구할 수 있다. |
-| 3 | 조회 3~4건과 [장면으로 제목 찾기](./output/opening-reading.png) 1건. 제목 찾기를 마치면 두 문장 요약 1건이 들어온다. | 자연어 추론, 검색 증강 생성, 질의 확장. 첫 열람 종료 후 TIAMAT이 하이퍼파라미터 선택을 승인한다. |
+| 3 | 조회 3~4건과 [장면으로 제목 찾기](./output/opening-reading.png) 1건. 제목 찾기를 마치면 두 문장 요약 1건이 들어온다. | 자연어 추론, 검색 증강 생성, 질의 확장. 폐관 후 엔지니어와 승인 대화를 마치면 하이퍼파라미터를 선택할 수 있다. |
 | 4 | 조회 3건에 제목 찾기, 요약, 두 권 추천을 한 건씩 더한다. | 사실 검증, 어휘 제약 디코딩 |
 | 5 | 조회 2~3건, 제목 찾기, 요약, [한 권이 남았다는데](./output/opening-staff.png) | SQL 연구의 개방 조건과 미리보기 |
 | 6 | 조회 2~3건, 제목 찾기, 두 권 추천, 같은 책이 두 번 등록됐나요? | 서로 다른 사서 의뢰 두 건에 유효한 근거를 제출했다면 기초 SQL |
@@ -72,7 +78,7 @@
 
 ## 주간 운영과 야간 연구
 
-솔빛 공공도서관은 오전 9시 30분에 문을 연다. 한 건이 최종 종료될 때마다 [콘솔 시계](./output/daily-deployed.png)가 움직인다. 마지막 임무의 결과를 확인하면 오후 6시에 폐관하고 [야간 연구](./output/daily-night.png)가 시작된다. 재질문과 콘솔 복귀는 시각을 앞당기지 않는다.
+솔빛 공공도서관은 오전 9시 30분에 [주간 운영](./output/daily-day.png)을 시작한다. 한 건이 최종 종료될 때마다 [콘솔 시계](./output/daily-deployed.png)가 움직인다. 마지막 임무의 결과를 확인하면 오후 6시에 폐관한다. 엔지니어의 연락이 있다면 대화를 마친 뒤 [야간 연구](./output/daily-night.png)로 넘어간다. 재질문과 콘솔 복귀는 시각을 앞당기지 않는다.
 
 | 운영일 | 하루 임무 | 10일 중 |
 | --- | ---: | ---: |
@@ -103,7 +109,7 @@
 
 ## 0.12.0 · 사서 의뢰와 전산 정보
 
-5일차부터 하루에 한 번 [사서 의뢰](./output/staff-queue.png)가 도착한다. 첫 의뢰가 들어오면 TM-0000 옆의 `!`를 통해 TIAMAT이 보낸 전산 서버 조회 안내를 읽을 수 있다. 7일차에는 예약 서가를 정리하고, 10일차까지 여섯 종류의 의뢰를 한 번씩 경험한다.
+5일차부터 하루에 한 번 [사서 의뢰](./output/staff-queue.png)가 도착한다. 첫 사서 업무가 예정된 날 아침에 엔지니어가 전산 서버 조회 방법을 안내한다. 사서 전산 연구는 실제로 첫 의뢰가 도착한 날 밤에 공개된다. 7일차에는 예약 서가를 정리하고, 10일차까지 여섯 종류의 의뢰를 한 번씩 경험한다.
 
 | 담당 | 의뢰 | 보고할 내용 |
 | --- | --- | --- |
@@ -169,7 +175,7 @@ LIMIT 1;
 
 - TIAMAT의 [하이퍼파라미터 제안](./output/research-settings.png)을 받으면 P를 쓰지 않고 이번 회차에 하나만 선택한다. **[Top-k 검색](./output/research-top.png)**은 직접 열어 본 자료를 최대 세 건까지 다시 보여 준다. **빔 탐색**은 최초 후보 수를 유지하면서 보완 확률을 15%p 높인다. 보완 확률은 임무 성공률과 다르다.
 - TIAMAT은 반복되는 문제에 따라 보조 기능을 자동으로 배포한다. **슬롯 채우기**는 [소장 조회](./output/research-lookup-slots.png)와 [도서 열람](./output/research-slots.png)에서 확인할 항목을 나눠 표시한다. **근거 문장 추출**은 첫 발송 전에 원문을 재분석할 기회를 한 번 제공한다.
-- TIAMAT에서 하이퍼파라미터를 승인하거나 기능을 배포하면 메인 콘솔의 **TM-0000** 오른쪽 위에 **!**가 뜬다. 모델명을 누른 다음 [대화 요청](./output/research-toast.png)을 클릭하면 [관리자 tm_god](./output/research-update.png)가 소식을 전한다. [사용 방법](./output/research-dialogue.png)을 물어볼 수 있다. 마지막 화살표로 대화를 끝내면 읽음 처리된다. `Esc`로 미루면 이어하기에서도 요청이 남는다.
+- [여러 업데이트](./output/research-update.png)가 함께 도착하면 한 대화에서 [기능별 사용 방법](./output/research-dialogue.png)을 물어볼 수 있다. 마지막 화살표로 대화를 마치면 내역에 기록된다. `Esc`로 타이틀에 돌아가면 이어하기에서 대화를 재개한다. 이미 보낸 답변은 다시 고를 필요가 없다.
 - 기존 **0.9.0** 저장에서 이미 승인되거나 배포된 기능은 처음 한 번 대화로 안내한다. 보유 예산을 추가로 쓰거나 사용한 권한을 다시 지급하지 않는다.
 
 ## 새 게임과 이어하기
@@ -262,7 +268,8 @@ TM-0000은 아직 솔빛 공공도서관에서 시범 운영 중이다. 원문�
 | 메인 콘솔에서 깃발 또는 Enter | 임무 패널 열기 |
 | 야간 콘솔에서 R | 연구 트리 열기 |
 | 야간 콘솔에서 N | 다음 날 시작 |
-| 메인 콘솔에서 !가 표시될 때 E, Enter | 대화 요청 열기, 관리자 대화 시작 |
+| 메인 콘솔에서 TM-0000 클릭 또는 E | 엔지니어 대화 내역 열기 |
+| 대화 내역에서 ↑ ↓, Page Up / Page Down, Esc | 대화 선택, 메시지 스크롤, 내역 닫기 |
 | 연구창에서 방향키 또는 Tab, Space, F1 | 연구 선택, 연구 후 미리보기, 도움말 |
 | 연구창에서 D | 세부 연구가 있는 경우 사서 전산과 전체 트리 사이를 이동 |
 | 미리보기에서 Space, F2, Home, Esc | 연구 전후 전환, 다른 접수 예시 보기, 다시 체험, 연구 트리로 복귀 |
@@ -306,7 +313,7 @@ TM-0000은 아직 솔빛 공공도서관에서 시범 운영 중이다. 원문�
 
 ## 개발과 검증
 
-Godot 4.8에서 [project.godot](./Godot/project.godot)을 가져와 F5로 실행한다. 연구 트리는 [research_panel.gd](./Godot/research_panel.gd), 회사의 대화 요청과 안내문은 [external_events.gd](./Godot/external_events.gd), 화면 전환은 [main.gd](./Godot/main.gd), 대화 진행은 [console.gd](./Godot/console.gd), 3D 큐브는 [core.gd](./Godot/core.gd), 임무 패널은 [missions.gd](./Godot/missions.gd), 임무 소개는 [briefing.gd](./Godot/briefing.gd), 키보드와 알림 효과음은 [sound.gd](./Godot/sound.gd)에서 관리한다. [공간 기획서](./Library.md)에서 도서 목록과 판정 규칙을 볼 수 있다. [view.gd](./Godot/view.gd)의 본문 크기는 1600×900 기준 16px이며 실제 출력은 창 크기에 따라 비례한다.
+Godot 4.8에서 [project.godot](./Godot/project.godot)을 가져와 F5로 실행한다. 연구 트리는 [research_panel.gd](./Godot/research_panel.gd), 회사의 안내문과 기록은 [external_events.gd](./Godot/external_events.gd), 대화 내역 화면은 [conversation_history.gd](./Godot/conversation_history.gd), 화면 전환은 [main.gd](./Godot/main.gd), 대화 진행은 [console.gd](./Godot/console.gd), 3D 큐브는 [core.gd](./Godot/core.gd), 임무 패널은 [missions.gd](./Godot/missions.gd), 임무 소개는 [briefing.gd](./Godot/briefing.gd), 키보드와 알림 효과음은 [sound.gd](./Godot/sound.gd)에서 관리한다. [공간 기획서](./Library.md)에서 도서 목록과 판정 규칙을 볼 수 있다. [view.gd](./Godot/view.gd)의 본문 크기는 1600×900 기준 16px이며 실제 출력은 창 크기에 따라 비례한다.
 
 타건음은 G.M_Isaac이 마이크로 녹음한 [일반 키](https://freesound.org/people/G.M_Isaac/sounds/860241/)와 [Enter 및 스페이스바](https://freesound.org/people/G.M_Isaac/sounds/860239/)의 CC0 음원이다. 게임에는 [32kHz 편집본](https://github.com/BrennenJohnston/openscad-assistive-forge/tree/main/public/sounds/keys)을 포함했다.
 

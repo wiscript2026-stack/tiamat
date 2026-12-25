@@ -81,6 +81,8 @@ static func _discovery(check: Callable) -> void:
 	check.call(run.lab.received==["lookup","summary"] and run.lab.visible_keys()==Jobs.Research.LOOKUP+["nli","rag","expand"],"first summary reveals both paths once without an offer")
 	run.begin(run.tasks[1])
 	run.advance_response(120000)
+	check.call("offer" in run.lab.events.pending and "top" not in run.lab.visible_keys(),"timeout queues approval without revealing the profile")
+	run.lab.events.acknowledge(["offer"])
 	check.call(run.lab.visible_keys()==Jobs.Research.LOOKUP+["nli","rag","expand","top","beam"],"first timeout keeps reading and adds only approved settings")
 	check.call("title" in run.lab.received and "recommend" not in run.lab.received,"a different reading uses the same research")
 	run.begin(run.tasks[0])
@@ -145,7 +147,7 @@ static func _campaign(check: Callable, mode: int) -> void:
 				check.call(false,"no gap in held arrivals")
 				return
 			if day<5 or (day==5 and cases.size()==1 and lab.staff_ids.is_empty()):
-				check.call(lab.authorized==queue.any(func(t): return t.has("staff")),"authorize at first staff arrival")
+				check.call(lab.authorized==(day==5) and lab.sql_visible()==queue.any(func(t): return t.has("staff")),"announce staff access at opening, reveal research at first arrival")
 			if day==3 and not lab.offered:
 				check.call(lab.reading_seen()==queue.any(func(t): return t.get("kind")==2) and "summary" not in lab.received,"only public titles reveal the reading branch")
 				check.call(not queue.any(func(t): return t.get("kind")==3),"summary held until title closes")
@@ -166,6 +168,9 @@ static func _campaign(check: Callable, mode: int) -> void:
 				check.call(false,"opening solve "+task.id)
 				return
 		check.call(lab.offered==(day>=3) and lab.recommended==(day>=4),"reading milestones persist")
+		if day==3:
+			check.call("top" not in lab.visible_keys() and not run.train("beam"),"no profile before the conversation")
+			lab.events.acknowledge(["offer"])
 		if day<=2: check.call(lab.visible_keys()==Jobs.Research.LOOKUP,"no hints about later work on lookup days")
 		if day==3: check.call(lab.visible_keys()==Jobs.Research.LOOKUP+["nli","rag","expand","top","beam"],"summary shares the two reading roots")
 		if day==1:

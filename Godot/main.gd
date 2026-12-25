@@ -170,9 +170,14 @@ func start_new() -> void:
 
 func return_to_queue() -> void:
 	go("core")
-	if not jobs.exhausted(): page.missions.show_queue()
+	if room=="core" and not jobs.exhausted(): page.missions.show_queue()
 
 func go(next: String) -> void:
+	# The same boundary is used for a new day, the final receipt and Continue.
+	# Returning to the queue between requests must never interrupt the shift.
+	if next=="core" and not jobs.lab.events.pending.is_empty():
+		if jobs.exhausted() or (jobs.closed_count()==0 and jobs.notes.is_empty()):
+			next="event"
 	var switching_views := developer and active_turn() and room!=next and next in ["library","reading"]
 	if is_instance_valid(page):
 		remove_child(page)
@@ -189,8 +194,8 @@ func go(next: String) -> void:
 		"staff": page = preload("res://staff_terminal.gd").new()
 		"timeout": page = Timeout.new()
 	if room in ["library","reading","staff"]: last_tick_ms=ticks.call()
-	if room in ["boot","talk","core","library","reading","staff","timeout"]:
-		progress = "core" if room=="timeout" else room
+	if room in ["boot","talk","core","library","reading","staff","timeout","event"]:
+		progress = "core" if room in ["timeout","event"] else room
 		save()
 	audio.update(settings,room)
 	add_child(page)
@@ -231,9 +236,6 @@ func _input(e: InputEvent) -> void:
 				adjust("muted")
 				return
 			KEY_ESCAPE:
-				if room=="event":
-					go("core")
-					return
 				if room in ["library","reading","staff","timeout"]:
 					page.back()
 					return

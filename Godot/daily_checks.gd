@@ -65,6 +65,8 @@ static func verify(check: Callable) -> void:
 		if i<=1:
 			check.call(not run.train("nli") and not run.lab.offered and not run.train("beam"),"no profile before reading")
 		if i==2:
+			check.call(not run.train("beam"),"pending approval blocks profile selection")
+			run.lab.events.acknowledge(["offer"])
 			check.call(run.lab.offered and run.train("beam") and not run.train("top") and run.train("nli") and not run.train("verify"),"first reading unlocks one free profile and NLI")
 			check.call(run.lab.owned==["nli"] and run.lab.profile=="beam" and run.balance_hundredths()==income-200,"immediate changes at night")
 		if i==3: check.call(not run.train("nli"),"never buy the same research twice")

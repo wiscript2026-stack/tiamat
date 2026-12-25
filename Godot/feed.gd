@@ -50,6 +50,14 @@ func arrange(entries: Array) -> void:
 func _width(s: String) -> float:
 	return ui_font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,BODY).x
 
+func show_transcript(entries: Array) -> void:
+	arrange(entries)
+	current=entries.size()-1
+	characters=entries[current][1].length()
+	bottom=maxf(0,bubbles[current].box.end.y-size.y+7)
+	offset=0
+	queue_redraw()
+
 func reveal(index: int, count: int) -> void:
 	if current!=index or count==0:
 		bottom = maxf(0, bubbles[index].box.end.y - size.y + 7)

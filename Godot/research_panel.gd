@@ -168,7 +168,7 @@ func _active(key: String) -> bool:
 func _locked(key: String) -> bool:
 	if lab.gate(key)!="": return true
 	if key in Lab.PROFILE:
-		return not lab.offered or (lab.profile!="" and lab.profile!=key)
+		return not lab.profile_approved() or (lab.profile!="" and lab.profile!=key)
 	return not lab.missing(key).is_empty()
 
 func _can_buy() -> bool:
@@ -327,7 +327,7 @@ func _caption() -> String:
 	if lab.gate(selected)!="": return lab.gate(selected)
 	if selected in Lab.PROFILE:
 		if lab.profile!="": return "‘%s’ 선택 완료" % Lab.NAMES[lab.profile]
-		return "설정 적용  ·  예산 차감 없음" if lab.offered else "TIAMAT 승인 대기 중"
+		return "설정 적용  ·  예산 차감 없음" if lab.profile_approved() else "TIAMAT 승인 대기 중"
 	if _locked(selected): return " · ".join(lab.missing(selected).map(func(k): return Lab.NAMES[k]))+" 연구 필요"
 	var cost: int=Lab.COST[selected]
 	var left: int=game.jobs.balance_hundredths()-cost

@@ -74,6 +74,8 @@ static func verify(check: Callable) -> void:
 	jobs=_legacy_credit(jobs,{"Q-001":20,"Q-002":23},["floor"])
 	var balance := jobs.balance_hundredths()
 	check.call(jobs.lab.offered and jobs.lab.profile=="" and jobs.lab.unlocked.is_empty(),"second question proposes but never installs")
+	check.call(not _grant(jobs,"beam") and "top" not in jobs.lab.visible_keys(),"the profile cannot be selected before reading the offer")
+	jobs.lab.events.acknowledge(["offer"])
 	check.call(_grant(jobs,"beam") and not _grant(jobs,"top") and jobs.balance_hundredths()==balance and jobs.lab.chance()==15,"one exclusive free profile")
 	check.call(not _grant(jobs,"verify") and _grant(jobs,"rag") and jobs.lab.chance()==45,"independent branches and prerequisites")
 	_solve_lookup(jobs,2)
@@ -162,6 +164,7 @@ static func _live_campaign(check: Callable) -> void:
 			jobs.begin(jobs.pending()[0])
 			check.call(preload("res://rotation_checks.gd")._solve(jobs),"earn research from live missions")
 	var funds := jobs.balance_hundredths()
+	jobs.lab.events.acknowledge(["offer"])
 	check.call(jobs.train("rag") and jobs.train("decode") and jobs.train("top") and not jobs.train("beam"),"complete both levels and one profile")
 	check.call(jobs.balance_hundredths()==funds-600 and jobs.lab.owned==["rag","decode"] and jobs.lab.profile=="top","all selections are paid and active immediately")
 	jobs=_resume(jobs)
@@ -280,6 +283,7 @@ static func _updates(check: Callable) -> void:
 
 static func _generation(check: Callable) -> void:
 	var jobs := _readers()
+	jobs.lab.events.acknowledge(["offer"])
 	check.call(_grant(jobs,"rag") and _grant(jobs,"decode") and _grant(jobs,"top") and jobs.balance_hundredths()==60,"advanced price and Top-k")
 	jobs.begin(jobs.tasks[3])
 	var d := jobs.note()

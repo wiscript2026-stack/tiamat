@@ -33,8 +33,12 @@ func start(controller) -> void:
 		event_ids=game.jobs.lab.events.pending.duplicate()
 		entries=ExternalEvents.messages(event_ids,game.jobs.lab)
 		options=["업데이트 내용을 확인했습니다.","어디에서 사용할 수 있나요?"]
+		var resume_at := 0
+		if game.jobs.lab.events.reply_index>=0:
+			resume_at=entries.size()
+			_append_event_reply(game.jobs.lab.events.reply_index)
 		feed.arrange(entries)
-		_begin(0)
+		_begin(resume_at)
 		return
 	if archive and game.progress not in ["talk","core"]:
 		entries = [
@@ -104,9 +108,12 @@ func _advance() -> void:
 		return
 	if archive: game.go("title")
 	elif options.is_empty():
-		if not event_ids.is_empty(): game.jobs.lab.events.acknowledge(event_ids)
 		game.audio.play("send")
-		game.go("core")
+		if event_ids.is_empty():
+			game.go("core")
+		else:
+			game.jobs.lab.events.complete(event_ids,entries,game.jobs.days.day_number(),game.jobs.exhausted())
+			game.return_to_queue()
 	else: _reply(selected)
 
 func _reply(id: int) -> void:
@@ -116,12 +123,17 @@ func _reply(id: int) -> void:
 		game.save()
 		_load_route()
 	else:
-		entries.append([true,options[id]])
-		options=[]
-		entries.append_array(ExternalEvents.reply(event_ids,game.jobs.lab,id==1))
+		game.jobs.lab.events.reply_index=id
+		_append_event_reply(id)
+		game.save()
 		feed.arrange(entries)
 	selected = 0
 	_begin(previous)
+
+func _append_event_reply(id: int) -> void:
+	entries.append([true,options[id]])
+	options=[]
+	entries.append_array(ExternalEvents.reply(event_ids,game.jobs.lab,id==1))
 
 func _choice_rect(i: int) -> Rect2:
 	return Rect2(CHOICE.position+Vector2(0,i*60),CHOICE.size)
@@ -171,7 +183,10 @@ func _draw() -> void:
 	mark(Vector2(255,56),.65,CYAN)
 	label("TIAMAT",283,55,18,WHITE,bold)
 	label("/",366,56,BODY,SKY,mono)
-	label("연구 기록" if archive else "대화 콘솔   /   외부 이벤트" if not event_ids.is_empty() else "대화 콘솔",391,56,BODY,WHITE,bold)
+	var header := "연구 기록" if archive else "대화 콘솔"
+	if not event_ids.is_empty():
+		header="엔지니어 대화   /   %d일차  ·  %s" % [game.jobs.days.day_number(),"폐관 후" if game.jobs.exhausted() else "개관"]
+	label(header,391,56,BODY,WHITE,bold)
 	if not archive:
 		var p := Vector2(1138,56)
 		for i in 16:
@@ -199,7 +214,7 @@ func _draw() -> void:
 		label("타이틀로 돌아가기",RETURN.position.x,840,BODY,WHITE,bold,HORIZONTAL_ALIGNMENT_CENTER,RETURN.size.x)
 		return
 	draw_line(Vector2(240,690),Vector2(1360,690),Color("6797ea72"),1)
-	keycap("Esc","타이틀" if event_ids.is_empty() else "나중에 확인",240,862,SKY)
+	keycap("Esc","타이틀",240,862,SKY)
 	if not waiting:
 		var writing: String = "TM-0000  응답 전송 중" if entries[current][0] else "tm_god  메시지 수신 중"
 		label(writing+".".repeat(1+int(elapsed*3)%3),240,766,BODY,SKY)
