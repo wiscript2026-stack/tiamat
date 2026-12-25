@@ -8,7 +8,7 @@ func _init() -> void:
 		push_error("Cannot write "+path)
 		quit(1)
 		return
-	file.store_line("TIAMAT / TM-0000  |  Third-party notices\n")
+	file.store_line("TIAMAT / TM-0978  |  Third-party notices\n")
 	file.store_line("Godot Engine "+Engine.get_version_info().string+"\n")
 	file.store_line(Engine.get_license_text())
 	file.store_line("\nNoto Sans KR\n")

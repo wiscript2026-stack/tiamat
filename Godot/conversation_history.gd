@@ -14,6 +14,7 @@ const LINE := Color("2c4e70")
 var feed := preload("res://feed.gd").new()
 var records := []
 var selected := 0
+var first:=0
 var hot := -1
 
 func start(controller) -> void:
@@ -26,12 +27,30 @@ func start(controller) -> void:
 
 func open() -> void:
 	records=game.jobs.lab.events.history.duplicate()
+	var state=game.jobs.solbit
+	records.append_array(state.story.get("done",{}).values())
+	var periods: Array=state.periods.duplicate()
+	if state.period: periods.append(state.period)
+	for p in periods:
+		for row in p.auto:
+			if row.day<=state.day(game.jobs):
+				records.append({"day":row.day,"night":false,"title":"자동 처리  ·  "+state.Cases.NAMES[row.kind],"ids":[row.id],"lines":[[false,row.evidence],[false,row.reason]]})
+		for c in p.cards:
+			if c.score<0 or c.field!="": continue
+			var status: String="처리 승인" if c.action==0 and c.score==100 else "당직 사서 확인"
+			var lines: Array=[[false,c.item.prompt],[false,c.item.rows[c.item.proof]],[false,c.item.reason],[true,"%s   /   +%.2f P"%[status,c.score/100.0]]]
+			if c.has("referral"): lines.push_front([false,c.referral])
+			records.append({"day":c.day,"night":false,"title":"검토  ·  "+state.Cases.NAMES[c.kind],"ids":[c.id],"lines":lines})
+	if state.phase=="connected":
+		records.append({"day":state.day(game.jobs),"night":false,"title":"솔빛 · 운영 중","ids":["I/solbit"],"lines":[[false,"이전 기관의 자동화 10종이 운영 중입니다."],[false,"사서 확인 요청과 미확인 현장 회신은 솔빛에 남습니다."]]})
 	records.reverse()
+	records.sort_custom(func(a,b): return a.day*2+int(a.night)>b.day*2+int(b.night))
+	first=0
 	var previous: Array=game.jobs.lab.events.previous
 	if not previous.is_empty():
 		records.append({"ids":previous,"lines":[]})
 	if Dialogue.complete(game.answers):
-		records.append({"ids":[],"day":1,"night":false,"lines":Dialogue.entries(game.answers)})
+		records.append({"ids":[],"day":1,"night":false,"lines":Dialogue.entries(game.answers,state.story.get("old_greeting",false))})
 	hot=-1
 	hover(false)
 	show()
@@ -46,17 +65,18 @@ func close() -> void:
 func _select(index: int) -> void:
 	if not records.is_empty():
 		selected=clampi(index,0,records.size()-1)
+		first=clampi(first,maxi(0,selected-5),selected)
 		feed.visible=not records[selected].lines.is_empty()
 		if feed.visible: feed.show_transcript(records[selected].lines)
 	else: feed.hide()
 	queue_redraw()
 
 func _row(index: int) -> Rect2:
-	return Rect2(LIST.position+Vector2(0,index*87),Vector2(LIST.size.x,76))
+	return Rect2(LIST.position+Vector2(0,(index-first)*87),Vector2(LIST.size.x,76))
 
 func _hit(p: Vector2) -> int:
 	if CLOSE.has_point(p): return -2
-	for i in records.size():
+	for i in range(first,mini(first+6,records.size())):
 		if _row(i).has_point(p): return i
 	return -1
 
@@ -83,8 +103,9 @@ func handle(e: InputEvent) -> void:
 	queue_redraw()
 
 func _topic(record: Dictionary) -> String:
+	if record.has("title"): return record.title
 	if record.lines.is_empty(): return "이전 업데이트 요약"
-	if record.ids.is_empty(): return "TM-0000 첫 가동"
+	if record.ids.is_empty(): return "TM-0978 첫 가동"
 	var title: String=Events.TITLES[record.ids[0]]
 	if record.ids.size()>1: title+=" 외 %d건" % (record.ids.size()-1)
 	return title
@@ -94,7 +115,7 @@ func _draw() -> void:
 	strip(BOX.grow(6),Color("11294d80"),24)
 	strip(BOX,Color("091c34"),18,Color("46769c"))
 	mark(Vector2(181,125),.82,MINT)
-	label("엔지니어 대화 내역",217,124,25,WHITE,bold)
+	label("대화와 운영 기록",217,124,25,WHITE,bold)
 	label("TIAMAT   /   tm_god",1120,124,17,SKY,mono,HORIZONTAL_ALIGNMENT_RIGHT,250)
 	var ink := MINT if hot==-2 else WHITE
 	var c := CLOSE.get_center()
@@ -103,8 +124,8 @@ func _draw() -> void:
 	if records.is_empty():
 		label("아직 완료한 대화가 없습니다.",118,449,20,SKY,ui_font,HORIZONTAL_ALIGNMENT_CENTER,1364)
 	else:
-		label("대화 목록   %d" % records.size(),162,198,16,SKY,bold)
-		for i in records.size():
+		label("기록   %d / %d" % [selected+1,records.size()],162,198,16,SKY,bold)
+		for i in range(first,mini(first+6,records.size())):
 			var r := _row(i)
 			var record: Dictionary=records[i]
 			var when := "이전 버전"

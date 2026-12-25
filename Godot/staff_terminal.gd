@@ -253,7 +253,7 @@ func _draw() -> void:
 	label("전산 정보",102,43,24,WHITE,bold)
 	draw_line(Vector2(230,26),Vector2(230,62),EDGE)
 	label("솔빛 공공도서관",258,44,18,SKY,bold)
-	label("TM-0000",418,44,16,SKY,mono)
+	label("TM-0978",418,44,16,SKY,mono)
 	draw_circle(Vector2(1212,44),4,MINT)
 	label("관내 서버  ·  읽기 전용",1226,44,15,MINT,bold)
 	_button("home",Rect2(1392,21,160,46),"연구 트리" if game.PRACTICE else "‹   메인 콘솔")

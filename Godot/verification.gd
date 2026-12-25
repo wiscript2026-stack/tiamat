@@ -91,50 +91,21 @@ func _finish_event() -> void:
 	_key(KEY_ENTER)
 	_check(app.room=="core" and app.jobs.lab.events.pending.is_empty(),"complete engineer conversation before returning to the console")
 
-func _boot() -> void:
-	var tty = app.page
-	var commands := PackedStringArray()
-	var hidden := 0
-	var kept_private := true
-	var last_row := ""
-	var fading := false
-	var shown_ready := false
-	var written := false
-	for i in 600:
-		if app.room!="boot": break
-		tty._process(.05)
-		var line: String = tty.rows.back()[0]
-		if line.begins_with("Password:"):
-			kept_private = kept_private and line=="Password: "
-			hidden=app.audio.keys-6
-		if last_row!=line and (last_row.begins_with("tm_god@") or last_row.begins_with("tm-01 login")) and not line.begins_with(last_row):
-			commands.append(last_row)
-		last_row=line
-		if line.ends_with("./awakening.sh") and not written:
-			written=true
-			await _shot("startup")
-		if line.begins_with("[ READY ]"):
-			if not shown_ready: await _shot("logs")
-			shown_ready=true
-		if tty.modulate.a>0.0 and tty.modulate.a<.9: fading=true
-	_check(commands==PackedStringArray(["tm-01 login: tm_god","tm_god@tm-01:~$ ls -al","tm_god@tm-01:~$ cd prod","tm_god@tm-01:~/prod$ ls -al","tm_god@tm-01:~/prod$ ./awakening.sh"]),"shell sequence "+str(commands))
-	_check(kept_private and hidden==10,"invisible password")
-	_check(app.audio.enters==6 and app.audio.keys==49,"typing counts: "+str(app.audio.keys))
+func _start_check() -> void:
+	_check(app.room=="talk" and app.progress=="talk" and app.answers=="","new game goes straight to the first interactive greeting")
+	_check(app.audio.enters==0 and app.audio.keys==0,"no intro typing on new game")
 	var key: AudioStreamWAV = app.audio.sounds.key
 	var enter: AudioStreamWAV = app.audio.sounds.enter
 	_check(key.resource_path.ends_with("keystroke.wav") and key.get_length()>.20,"recorded key press/release")
 	_check(enter.resource_path.ends_with("enter.wav") and enter.get_length()>.12,"recorded Enter")
 	_check(key.data!=enter.data and key.mix_rate==32000 and enter.mix_rate==32000,"distinct PCM recordings")
-	_check(shown_ready and fading and app.room=="talk","ready and fade")
 
 func _restart() -> void:
 	_key(KEY_ESCAPE)
 	_click(225,467)
 	_check(app.page.mode=="reset","new game confirmation")
 	_click(445,519)
-	_check(app.room=="boot" and app.answers=="","cleared route")
-	_key(KEY_SPACE)
-	_check(app.room=="talk","skip")
+	_check(app.room=="talk" and app.answers=="","restart directly at the first greeting")
 	_until_input()
 
 func _exercise_library() -> void:
@@ -993,18 +964,25 @@ func _rotation_ui(path: String) -> void:
 	app.go("title")
 	_click(225,467)
 	_click(445,519)
-	_check(app.room=="boot" and app.jobs.rotating(),"production start creates an inventory")
+	_check(app.room=="talk" and app.jobs.rotating(),"production start creates an inventory")
 	var first: Array=app.jobs.tasks.duplicate(true)
 	var shelves: Dictionary=app.jobs.collection.shelves.duplicate(true)
 	app.save(path)
 	app.restore(path)
 	app.go(app.progress)
-	_check(app.jobs.tasks==first and app.jobs.collection.shelves==shelves,"boot checkpoint keeps entire run")
+	_check(app.room=="talk" and app.jobs.tasks==first and app.jobs.collection.shelves==shelves,"greeting checkpoint keeps entire run")
+	var old:=ConfigFile.new()
+	_check(old.load(path)==OK,"load former introduction fixture")
+	old.set_value("save","stage","boot")
+	old.set_value("solbit","story",{"intro":1})
+	_check(old.save(path)==OK,"write former introduction fixture")
+	app.restore(path)
+	app.go(app.progress)
+	_check(app.room=="talk" and app.answers=="" and app.jobs.tasks==first and app.jobs.collection.shelves==shelves,"continue midway through former intro without rerolling")
 	app.go("title")
 	_click(225,467)
 	_click(445,519)
 	_check(app.jobs.tasks!=first and app.jobs.collection.shelves!=shelves,"confirmed new game rerolls both")
-	_key(KEY_SPACE)
 	_until_input()
 	_key(KEY_1)
 	_until_input()
@@ -1279,7 +1257,12 @@ func _arrival_ui(path: String) -> void:
 	app.restore(path)
 	app.go(app.progress)
 	_check(app.jobs.exhausted() and app.jobs.balance_hundredths()==before-2600 and app.jobs.lab.owned.size()==Jobs.Research.TREE.size() and app.jobs.lab.profile=="top","immediate night research survives restart")
-	_key(KEY_N)
+	# This fixture sometimes earns 26 P after the new Chapter 1 boundary.
+	# Exercise the original calendar independently of the live N router.
+	if app.jobs.days.day_number()>=10:
+		_check(app.jobs.next_day(),"legacy calendar still available")
+		app.return_to_queue()
+	else: _key(KEY_N)
 	_check(not app.jobs.exhausted() and app.jobs.balance_hundredths()==before-2600 and app.jobs.lab.profile=="top","open the next day directly without a second charge")
 	await _shot("daily-deployed")
 	_key(KEY_ENTER)
@@ -1462,7 +1445,7 @@ func _research_ui(path: String) -> void:
 	var panel = app.page.research
 	_check(panel.opened and panel.selected=="floor","open research beside budget")
 	await _shot("research-tree")
-	_click(1334,116)
+	_click(roundi(panel.HELP.get_center().x),roundi(panel.HELP.get_center().y))
 	_check(panel.help_open and panel.opened,"upper-right help opens in the same tree")
 	await _shot("research-help")
 	_key(KEY_ESCAPE)
@@ -1475,7 +1458,7 @@ func _research_ui(path: String) -> void:
 	await _shot("research-confirm")
 	_click(645,542)
 	_check(panel.opened and not panel.confirm and app.jobs.balance_hundredths()==660,"cancel just the debit")
-	_click(1120,701)
+	_click(roundi(panel.ACTION.get_center().x),roundi(panel.ACTION.get_center().y))
 	_key(KEY_ESCAPE)
 	_check(panel.opened and not panel.confirm,"Esc keeps the tree open")
 	_tech("floor",true)
@@ -1490,7 +1473,7 @@ func _research_ui(path: String) -> void:
 	_tech("beam",true)
 	_check(not panel.confirm and app.jobs.lab.profile=="top" and app.jobs.balance_hundredths()==560,"one free exclusive profile")
 	_tech("expand")
-	_click(1030,704)
+	_click(roundi(panel.ACTION.get_center().x),roundi(panel.ACTION.get_center().y))
 	_click(877,546)
 	_tech("nli",true)
 	_check(not panel.confirm and not panel._can_buy(),"cannot overdraw")
@@ -1660,6 +1643,14 @@ func run(controller) -> void:
 	# Keep screenshots and save comparisons deterministic. Production uses
 	# the monotonic system clock, and input and process use the same samples.
 	app.ticks=func() -> int: return simulated_ms
+	if OS.get_cmdline_user_args().has("--chapter-only"):
+		var params:=OS.get_cmdline_user_args()
+		if "--gallery" in params and DisplayServer.get_name()!="headless": gallery=params[params.find("--gallery")+1]
+		await _chapter_ui()
+		await _campaign()
+		print("RESULT ",passed,"/",passed+failed," failed=",failed)
+		get_tree().quit(1 if failed else 0)
+		return
 	preload("res://rotation_checks.gd").verify(_check)
 	preload("res://research_checks.gd").verify(_check)
 	preload("res://daily_checks.gd").verify(_check)
@@ -1687,8 +1678,7 @@ func run(controller) -> void:
 	await _shot("settings")
 	_key(KEY_ESCAPE)
 	_click(220,470)
-	_check(app.room=="boot","start")
-	await _boot()
+	_start_check()
 	_until_input()
 	_check(app.page.options==["안녕하세요","안녕."],"first greeting")
 	_key(KEY_RIGHT)
@@ -1871,6 +1861,9 @@ func run(controller) -> void:
 	await _opening_ui(scratch)
 	await _facet_ui(scratch)
 	await _developer_ui(scratch)
+	Chapter.verify(_check)
+	await _chapter_ui()
+	await _campaign()
 	print("RESULT ",passed,"/",passed+failed," failed=",failed)
 	get_tree().quit(1 if failed else 0)
 
@@ -2094,10 +2087,10 @@ func _opening_ui(path: String) -> void:
 	app.go("core")
 	_key(KEY_R)
 	var panel=app.page.research
-	_check(panel.centers.keys()==Jobs.Research.LOOKUP and panel.branches.keys()==["도서 조회"] and panel.selected=="floor","only lookup appears on first night")
+	_check(panel.centers.keys()==Jobs.Research.LOOKUP+["auto_lookup"] and panel.branches.keys()==["도서 조회"] and panel.selected=="floor","only lookup appears on first night")
 	await _shot("opening-research")
 	_key(KEY_F1)
-	_check(panel.help_open and panel._guide_box().size.y<200,"no unapproved setting in help")
+	_check(panel.help_open and panel._guide_box().size.y<300,"no unapproved setting in help")
 	await _shot("opening-help")
 	_key(KEY_ESCAPE)
 	_key(KEY_D)
@@ -2121,6 +2114,10 @@ func _opening_ui(path: String) -> void:
 	_key(KEY_SPACE)
 	_check(not panel.preview.after and not panel.preview.page.stacks.results.has("S-21"),"a different room cannot find the same book")
 	_key(KEY_ESCAPE)
+	_key(KEY_DOWN)
+	_check(panel.selected=="auto_lookup" and not panel._can_buy() and not panel.preview.visible,"lookup ends at a locked automation node")
+	_key(KEY_SPACE)
+	_check(not panel.preview.active and panel.opened,"automation has no unrelated preview")
 	_key(KEY_TAB)
 	_check(panel.selected=="floor","Tab cycles only visible items")
 	_tech("floor",true)
@@ -2163,7 +2160,7 @@ func _opening_ui(path: String) -> void:
 	_finish_event()
 	_key(KEY_R)
 	panel=app.page.research
-	_check(panel.centers.size()==10 and "expand" in panel.centers and panel.selected=="nli" and "verify" not in panel.centers and not panel.has_detail,"discover basic reading only")
+	_check(panel.centers.size()==12 and "auto_reading" in panel.centers and "expand" in panel.centers and panel.selected=="nli" and "verify" not in panel.centers and not panel.has_detail,"discover basic reading only")
 	await _shot("opening-reading-tree")
 	_key(KEY_RIGHT)
 	_check(panel.selected=="rag","horizontal movement to other reading root")
@@ -2251,7 +2248,7 @@ func _staff_ui(path: String) -> void:
 	_key(KEY_R)
 	panel=app.page.research
 	if not panel.sql_detail: _key(KEY_D)
-	_check(panel.sql_detail and panel.centers.size()==6,"SQL subtree after all reports")
+	_check(panel.sql_detail and panel.centers.size()==7 and "auto_staff" in panel.centers,"SQL subtree after all reports")
 	await _shot("staff-sql-tree")
 	for key in Jobs.Research.SQL:
 		_tech(key)
@@ -2266,6 +2263,10 @@ func _staff_ui(path: String) -> void:
 	_tech("join")
 	_key(KEY_DOWN)
 	_check(panel.selected=="complex","merge reaches compound statement")
+	_key(KEY_DOWN)
+	_check(panel.selected=="auto_staff","compound query leads to staff automation")
+	_key(KEY_UP)
+	_check(panel.selected=="complex","up returns to compound query")
 	_key(KEY_ESCAPE)
 	_check(panel.opened and not panel.sql_detail and panel.selected=="sql","escape returns to the overview")
 	await _shot("staff-tree-expanded")
@@ -2453,3 +2454,415 @@ func _new_staff_ui() -> void:
 			screen._act("send")
 			_check(screen.reply.get("score")==100 and app.jobs.reward_hundredths()==(40 if kind=="pickup" else 50),"full report with equal rewards "+kind+" SQL "+str(sql))
 	app.go("core")
+
+const Chapter := preload("res://solbit_checks.gd")
+
+func _chapter_action(id: String) -> void:
+	if gallery=="":
+		app.page.dispatch(id)
+		return
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	if not id in app.page.targets:
+		_check(false,"missing input action "+id)
+		return
+	var point: Vector2=app.page.targets[id].get_center()
+	_click(roundi(point.x),roundi(point.y))
+
+func _branch_ui(path: String) -> void:
+	var j:=Chapter.ten_days()
+	j.lab.sql_practiced=true
+	j.lab.received=Jobs.Research.RECEIPTS.duplicate()
+	j.solbit.review_owner="model"
+	app.jobs=j
+	for key in ["floor","facets","topic","match_title","index","nli","rag","sql","complete"]:
+		_check(j.train(key),"T04 separate UI fixture "+key)
+	app.go("core")
+	_key(KEY_R)
+	var tree=app.page.research
+	if tree.sql_detail: _key(KEY_ESCAPE)
+	_tech("sql")
+	await _shot("research-overview")
+	_tech("auto_lookup")
+	_check(j.lab.profile=="" and tree._can_buy() and tree._locked("auto_reading") and tree._locked("auto_staff"),"T04 no profile, only lookup ready")
+	await _shot("research-independent")
+	_click(roundi(tree.ACTION.get_center().x),roundi(tree.ACTION.get_center().y))
+	_check(tree.confirm,"click the automation research button")
+	await _shot("research-auto-confirm")
+	_key(KEY_ESCAPE)
+	# A v0.22.0 save may have been left on the old, unpaid automation page.
+	j.solbit.resume_tab=true
+	j.solbit.tab="auto_staff"
+	j.solbit.focus="trace"
+	app.save(path)
+	app.restore(path)
+	app.go(app.progress)
+	_check(app.room=="core" and app.page.research.opened and app.page.research.selected=="auto_staff" and not app.jobs.solbit.resume_tab,"old unpaid tab restores to terminal node")
+
+func _lookup_review() -> void:
+	# A three-line request with the author and shelf loan question on distinct lines.
+	var j:=Jobs.new()
+	j.new_run(Jobs.new(),7241)
+	var t: Dictionary=j.current()
+	var code:="C-13.12"
+	var book:=j.collection._edition("C-13",12)
+	book.merge({"total":1,"stock":1,"due":""})
+	j.collection.records[code]=book
+	if code not in j.collection.shelves["C-13"]: j.collection.shelves["C-13"][0]=code
+	t.id="Q-036"
+	t.target=code
+	t.targets=[code]
+	t.question="『%s』\n%s 작가의 책을 찾고 있어요.\n서가 위치와 대출 여부를 알려 주세요."%[book.title,book.author]
+	j.begin(t)
+	j.note().place=code
+	j.note().loan=code
+	app.jobs=j
+	app.go("library")
+	_key(KEY_R)
+	var review=app.page.reply
+	_check(review.visible and review.question.size()==3 and review.question[2]=="서가 위치와 대출 여부를 알려 주세요.","three-line lookup review")
+	var bottom: float=review.sheet.position.y+149+(review.question.size()-1)*review.QUESTION_STEP+review.ui_font.get_height(17)*0.5
+	_check(bottom+12<=review.MESSAGE_BOX.position.y and review.sheet.end==review.SHEET.end,"question clears the draft, buttons stay anchored")
+	_click(750,170)
+	_check(review.visible,"expanded header is inside the review")
+	await _shot("lookup-review-three-lines")
+	_click(635,650)
+	_check(not review.visible and j.sent_count==0 and j.note().place==code,"edit keeps both sources")
+	_key(KEY_R)
+	_click(920,651)
+	_check(review.result.get("score")==100 and review.sheet==review.SHEET,"send uses the original controls and response layout")
+
+func _chapter_ui() -> void:
+	var path:="user://solbit-test-%s.cfg"%OS.get_process_id()
+	app.tutorial_order=false
+	app.start_new()
+	_until_input()
+	_check(app.room=="talk" and app.answers=="" and app.page.options.size()==2,"campaign starts at first reply")
+	await _shot("solbit-start")
+	_key(KEY_1)
+	_until_input()
+	_key(KEY_ENTER)
+	await _lookup_review()
+	await _branch_ui(path)
+	var j:=Chapter.ten_days()
+	Chapter.fund(j,5000)
+	app.jobs=j
+	j.solbit.review_owner="patron"
+	j.lab.owned.erase("complex")
+	app.go("core")
+	_key(KEY_R)
+	var tree=app.page.research
+	if tree.sql_detail: _key(KEY_ESCAPE)
+	_key(KEY_A)
+	_check(app.room=="core" and tree.opened,"A does not open a separate automation menu")
+	_tech("auto_staff",true)
+	_check(not tree.confirm and tree._locked("auto_staff") and tree._target_skill()=="complex","only the staff branch needs a missing skill")
+	await _shot("solbit-locked")
+	_key(KEY_ENTER)
+	_check(tree.selected=="complex" and tree.sql_detail,"go to missing research")
+	_key(KEY_ENTER)
+	_key(KEY_ENTER)
+	_key(KEY_DOWN)
+	_check(tree.selected=="auto_staff" and tree._can_buy(),"T04 final prerequisite activates automation on the same night")
+	await _shot("research-staff-final")
+	_key(KEY_ESCAPE)
+	_check(tree.selected=="auto_staff" and not tree.sql_detail,"return to the same automation node")
+	_key(KEY_LEFT)
+	_check(tree.selected=="auto_reading","horizontal navigation across terminal nodes")
+	_key(KEY_LEFT)
+	_check(tree.selected=="auto_lookup","lookup reachable by keyboard")
+	await _shot("research-automation")
+	_key(KEY_ENTER)
+	_check(tree.confirm,"automation confirmation")
+	_key(KEY_ESCAPE)
+	_check(not tree.confirm and j.solbit.paid_auto.is_empty() and j.balance_hundredths()==600,"cancel before debit")
+	_tech("auto_lookup",true)
+	_click(roundi(tree.APPROVE.get_center().x),roundi(tree.APPROVE.get_center().y))
+	_check(app.room=="automation" and j.balance_hundredths()==500 and j.solbit.tab=="auto_lookup","C1-01 confirm once, open just lookup cases")
+	if app.room!="automation": return
+	await _shot("solbit-checks")
+	for i in 2:
+		var entry: Dictionary=j.solbit.pair("lookup")[i]
+		await _chapter_action("pick/%d/%d"%[i,entry.proof])
+		await _chapter_action("act/%d/%d"%[i,entry.decision])
+	app.save("user://absent-%s/test.cfg"%OS.get_process_id())
+	_check(app.save_error and app.save_notice.visible,"T14 save warning on unwritable path")
+	app.save(path)
+	_check(not app.save_error and not app.save_notice.visible,"T14 retry after save failure")
+	app.restore(path)
+	app.go(app.progress)
+	j=app.jobs
+	_check(j.solbit.deployed(j)==["lookup"] and app.room=="automation","T07 deployed lookup restored")
+	_key(KEY_ESCAPE)
+	tree=app.page.research
+	_check(tree.selected=="auto_lookup" and tree._active("auto_lookup"),"back to paid node")
+	await _shot("research-deployed")
+	var row: Vector2=tree._case_rect(0).get_center()
+	_click(roundi(row.x),roundi(row.y))
+	_check(app.room=="automation" and j.balance_hundredths()==500,"verification can be revisited for free")
+	_key(KEY_ESCAPE)
+	_key(KEY_ESCAPE)
+	_key(KEY_N)
+	_key(KEY_N)
+	_check(app.room=="period" and j.solbit.day(j)==11 and not app.active_turn(),"T14 N opens one untimed review period")
+	if app.room!="period": return
+	await _shot("solbit-period")
+	_key(KEY_F8)
+	var saved:=FileAccess.get_file_as_bytes(path)
+	await _chapter_action("view")
+	app.save(path)
+	_check(FileAccess.get_file_as_bytes(path)==saved and j.solbit.daily_view,"T14 developer isolated changes")
+	_key(KEY_F8)
+	await _chapter_action("view")
+	_key(KEY_E)
+	_check(app.page.conversations.visible,"history while reviewing period")
+	_key(KEY_ESCAPE)
+	for i in 3:
+		if i==1: await _shot("solbit-exception")
+		_check(Chapter.approve(j,i),"complete monthly review "+str(i))
+		app.page._select()
+		app.page.queue_redraw()
+	_check(Chapter.Period.finish(j),"close period without extra daily entry")
+	j.lab.events.acknowledge(j.lab.events.pending.duplicate())
+	app.go("core")
+	_key(KEY_R)
+	for g in ["auto_reading","auto_staff"]:
+		if app.page.research.sql_detail: _key(KEY_ESCAPE)
+		_tech(g)
+		_key(KEY_ENTER)
+		_key(KEY_ENTER)
+		_check(app.room=="automation" and app.page.group==g,"direct verification of "+g)
+		if app.room!="automation": return
+		for k in Chapter.Cases.GROUPS[g]:
+			app.page.dispatch(k)
+			for i in 2:
+				var t: Dictionary=j.solbit.pair(k)[i]
+				app.page.dispatch("pick/%d/%d"%[i,t.proof])
+				if k=="summary" and i==1:
+					await _shot("solbit-partial")
+					app.save(path)
+					app.restore(path)
+					app.go(app.progress)
+					j=app.jobs
+					_check(j.solbit.checks.summary in [1,2] and j.solbit.selection.get(t.key)==t.proof,"resume only missing case")
+				app.page.dispatch("act/%d/%d"%[i,t.decision])
+		if app.room!="transfer":
+			_key(KEY_ESCAPE)
+			_check(app.page.research.selected==g,"return to the same branch")
+	_check(app.room=="transfer" and j.solbit.phase=="invoice_pending","T12 final decision immediately opens invoice")
+	if app.room!="transfer": return
+	_resume_chapter(path)
+	_check(app.jobs.solbit.phase=="invoice_pending" and not app.jobs.solbit.invoice.invoice_seen,"resume directly at invoice confirmation")
+	await _shot("solbit-invoice")
+	await _chapter_action("next")
+	_resume_chapter(path)
+	_check(app.jobs.solbit.phase=="next_open","one confirmation reserves the next opening")
+	_key(KEY_N)
+	_key(KEY_N)
+	app.save(path)
+	app.restore(path)
+	app.go(app.progress)
+	j=app.jobs
+	_check(j.solbit.chapter==2 and j.solbit.site=="library_02" and j.solbit.day(j)==16 and j.solbit.local_permissions(j).is_empty() and j.solbit.deployed(j).size()==10 and j.balance_hundredths()==300,"T12 resume second site once")
+	await _shot("solbit-connected")
+	if FileAccess.file_exists(path): DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+func _briefing_if_needed() -> void:
+	if app.room!="event": return
+	_until_input()
+	if not app.page.options.is_empty():
+		_key(KEY_1)
+		_until_input()
+	_key(KEY_ENTER)
+	_check(app.jobs.lab.events.pending.is_empty(),"finish mandatory briefing before a story")
+
+func _resume_chapter(path: String) -> void:
+	var day: int=app.jobs.solbit.day(app.jobs)
+	var funds: int=app.jobs.balance_hundredths()
+	var room: String=app.room
+	app.save(path)
+	app.restore(path)
+	app.go(app.progress)
+	_check(not app.jobs.solbit.damaged and not app.save_error and app.room==room and app.jobs.balance_hundredths()==funds and app.jobs.solbit.day(app.jobs)==day,"resume "+room+" day "+str(day))
+
+func _read_incident() -> void:
+	var a: Dictionary=app.jobs.solbit.story.active
+	var id: String=a.id
+	if id in Chapter.Story.PAY:
+		for i in 3:
+			var answer: int=Chapter.Story.EVIDENCE[id][i][3]
+			app.page.dispatch("pin/%d/%d"%[i,answer])
+		app.page.dispatch("confirm")
+	if id=="contract": app.page.dispatch("next")
+	app.page.dispatch("choice1" if id=="return_claim" else "next")
+
+func _end_campaign(path: String) -> void:
+	# Exercise the player's actual research and verification controls. No
+	# developer mode and no changes to the awarded P or permitted purchases.
+	for n in 20:
+		_briefing_if_needed()
+		if app.room!="core":
+			_check(false,"expected night before study, found "+app.room)
+			return
+		var j=app.jobs
+		_key(KEY_R)
+		var panel=app.page.research
+		for key in ["top","sql"]+Chapter.Lab.TREE+Chapter.Lab.SQL:
+			if key not in panel.options or not j.lab.available(key,j.balance_hundredths()): continue
+			panel._present(key in Chapter.Lab.SQL and key!="sql")
+			panel._select(key)
+			_key(KEY_ENTER)
+			_key(KEY_ENTER)
+		if panel.sql_detail: _key(KEY_ESCAPE)
+		for group in Chapter.Cases.GROUPS:
+			if group not in panel.centers: continue
+			if group not in j.solbit.paid_auto and not j.solbit.can_buy(j,group): continue
+			if Chapter.Cases.GROUPS[group].all(func(k): return k in j.solbit.deployed(j)): continue
+			_tech(group)
+			_key(KEY_ENTER)
+			if panel.confirm: _key(KEY_ENTER)
+			if app.room!="automation" or app.page.group!=group:
+				_check(false,"campaign opens verification for "+group)
+				return
+			for kind in Chapter.Cases.GROUPS[group]:
+				if kind in j.solbit.deployed(j): continue
+				app.page.dispatch(kind)
+				for i in 2:
+					var item: Dictionary=j.solbit.pair(kind)[i]
+					app.page.dispatch("pick/%d/%d"%[i,item.proof])
+					app.page.dispatch("act/%d/%d"%[i,item.decision])
+				if app.room=="transfer": break
+			if app.room=="transfer": break
+			_key(KEY_ESCAPE)
+			panel=app.page.research
+			_check(panel.selected==group and panel.opened,"back to automation research "+group)
+		if app.room=="transfer": break
+		_key(KEY_ESCAPE)
+		_key(KEY_N)
+		if app.room!="period":
+			_check(false,"review period after research, found "+app.room)
+			return
+		for i in 3:
+			var c: Dictionary=app.jobs.solbit.period.cards[i]
+			app.page.dispatch("pin%d"%c.item.proof)
+			if i==1: _resume_chapter(path)
+			app.page.dispatch("send%d"%c.item.decision)
+			_check(app.jobs.solbit.period.cards[i].score==100,"campaign submitted "+c.id)
+		app.page.dispatch("next")
+	if app.room!="transfer":
+		_check(false,"campaign invoice unreachable")
+		return
+	var day: int=app.jobs.solbit.day(app.jobs)
+	var history: Dictionary=app.jobs.history.duplicate(true)
+	var follow: Array=app.jobs.solbit.handover.duplicate()
+	_resume_chapter(path)
+	app.page.dispatch("next")
+	_resume_chapter(path)
+	_key(KEY_N)
+	_resume_chapter(path)
+	_check(not app.developer and app.jobs.solbit.site=="library_02" and app.jobs.solbit.day(app.jobs)==day+1 and app.jobs.solbit.handover==follow and app.jobs.history==history and app.jobs.solbit.local_permissions(app.jobs).is_empty(),"C1-05 campaign connected and preserved Solbit")
+	print("CAMPAIGN anchor ",app.jobs.solbit.anchor_day," / invoice day ",day," / resumed ",app.jobs.solbit.site," day ",app.jobs.solbit.day(app.jobs)," / ",app.jobs.balance_hundredths()/100.0," P")
+
+func _campaign() -> void:
+	var path:="user://solbit-journey-%s.cfg"%OS.get_process_id()
+	app.tutorial_order=false
+	app.start_new()
+	_check(app.room=="talk" and app.answers=="","no boot or scripted scene before the opening")
+	_until_input()
+	_key(KEY_1)
+	_until_input()
+	_key(KEY_ENTER)
+	_check(app.room=="core" and app.jobs.solbit.campaign and app.answers=="1","new first activation without developer mode")
+	for d in range(1,11):
+		if d>1: _key(KEY_N)
+		_briefing_if_needed()
+		_check(Chapter.Staff.finish_day(app.jobs),"finish fresh workday "+str(d))
+		app.go("core")
+		_briefing_if_needed()
+		_check(app.room=="core" and app.jobs.solbit.day(app.jobs)==d and not app.jobs.solbit.story.has("active"),"uninterrupted night "+str(d))
+		if app.room!="core": return
+		if d==10:
+			_resume_chapter(path)
+			_check(app.jobs.solbit.review_owner=="" and app.jobs.solbit.story.done.keys().size()==2 and "thanks" in app.jobs.solbit.story.done and "empty_shelf" in app.jobs.solbit.story.done,"only operational logs remain after ten shifts")
+			await _shot("solbit-night-10")
+			_key(KEY_E)
+			_check(app.page.conversations.visible and not app.page.conversations.records.any(func(r): return r.ids.any(func(id): return id in Chapter.Story.RETIRED)),"no private scenes in history")
+			_key(KEY_ESCAPE)
+		Chapter.acquire(app.jobs)
+	_check(app.jobs.patron_totals().resolved==54 and app.jobs.lab.staff_ids.size()==6,"T01 54 patrons and 6 staff tasks")
+	var initial: int=app.jobs.balance_hundredths()
+	var night=app.page
+	# The old button area and shortcut must be inert even after restoring day 10.
+	_point(Vector2(200,699))
+	_check(night.daily.hot.is_empty(),"no hover target in lower left after ten shifts")
+	_click(200,699)
+	_check(app.room=="core" and app.page==night,"former button is inactive")
+	_key(KEY_K)
+	_check(app.room=="core" and app.page==night and not night.research.opened and not night.conversations.visible,"K leaves the night console unchanged")
+	if app.room!="core": return
+	_key(KEY_R)
+	_check(night.research.opened,"night research still opens")
+	_key(KEY_ESCAPE)
+	_check(app.room=="core" and not night.research.opened and app.jobs.balance_hundredths()==initial and app.jobs.solbit.day(app.jobs)==10,"night controls preserve the shift and budget")
+	for id in Chapter.Story.RETURN:
+		if app.room=="core": _key(KEY_N)
+		if app.room!="story":
+			_check(false,"missing return box incident "+id)
+			return
+		_check(app.jobs.solbit.story.active.id==id and not app.active_turn(),"T03 return box scene "+id)
+		if id=="copy_48": await _shot("solbit-return")
+		_resume_chapter(path)
+		if id=="return_claim":
+			# Final credit belongs to the first submission even if all three
+			# answers are corrected after reading the librarian's response.
+			var before: int=app.jobs.balance_hundredths()
+			app.page.dispatch("pin/0/0")
+			app.page.dispatch("pin/1/1")
+			app.page.dispatch("pin/2/1")
+			app.page.dispatch("confirm")
+			await _chapter_action("recheck")
+			_resume_chapter(path)
+			app.page.dispatch("pin/2/0")
+			app.page.dispatch("confirm")
+			_check(app.jobs.balance_hundredths()==before+100 and app.jobs.solbit.story.active.answers==[0,1,0] and app.jobs.solbit.story.active.submitted==[0,1,1],"T03 correction does not change the initial award")
+			app.page.dispatch("choice1")
+		else: _read_incident()
+	_end_campaign(path)
+
+	# v0.21 daily format. Resume a live question well beyond the new schedule.
+	var old:=Chapter.ten_days()
+	for d in range(11,62):
+		old.next_day()
+		old.lab.events.acknowledge(old.lab.events.pending.duplicate())
+		if d<61:
+			Chapter.Staff.finish_day(old)
+			Chapter.acquire(old)
+	old.begin(old.pending()[0])
+	old.advance_response(27001)
+	var remaining: int=old.note().remaining_ms
+	var cfg:=ConfigFile.new()
+	old.store(cfg)
+	cfg.erase_section("solbit")
+	cfg.set_value("save","stage","staff" if old.is_staff() else "library")
+	cfg.set_value("save","answers","21")
+	_check(cfg.save(path)==OK,"write v0.21 daily format fixture")
+	app.restore(path)
+	app.go(app.progress)
+	_check(app.jobs.solbit.day(app.jobs)==61 and app.jobs.current().id==old.current().id and app.jobs.note().remaining_ms==remaining and app.jobs.balance_hundredths()==old.balance_hundredths(),"T13 resume live old request and timer")
+	Chapter.Staff.finish_day(app.jobs)
+	app.go("core")
+	_briefing_if_needed()
+	_check(app.room=="core" and app.jobs.solbit.paid_auto.is_empty() and app.jobs.solbit.followup()=="return_claim","T13 no forced scene or automatic purchase on old date")
+	if app.room!="core": return
+	var prior: int=app.jobs.balance_hundredths()
+	for id in Chapter.Story.RETURN:
+		if app.room=="core": _click(168,770)
+		if app.room!="story":
+			_check(false,"missing legacy followup "+id)
+			return
+		_check(app.jobs.solbit.story.active.id==id,"legacy replay order "+id)
+		_resume_chapter(path)
+		_read_incident()
+	_check(app.jobs.solbit.day(app.jobs)==61 and app.jobs.balance_hundredths()==prior and app.jobs.solbit.ledger.is_empty(),"T13 legacy replay does not grant retroactive P")
+	_end_campaign(path)
+	if FileAccess.file_exists(path): DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

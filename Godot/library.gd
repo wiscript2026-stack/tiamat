@@ -303,7 +303,7 @@ func _header() -> void:
 		label("전관 검색" if "index" in data.skills else "자료실 검색",856,46,BODY,MINT,bold)
 		label("/",961,46,BODY,SKY,mono)
 	draw_circle(Vector2(1196,47),4,MINT,true,-1,true)
-	label("TM-0000",1214,46,17,SKY,mono)
+	label("TM-0978",1214,46,17,SKY,mono)
 	strip(HOME,Color("193b55") if hot=="home" else Color("0c2139"),10,MINT if hot=="home" else RULE)
 	arrow(Vector2(1400,47),MINT,false)
 	label("연구 트리" if game.PRACTICE else "메인 콘솔",1434,46,BODY,WHITE,bold)

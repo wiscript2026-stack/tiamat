@@ -120,10 +120,10 @@ func gate(key: String) -> String:
 	if key in SQL and key!="sql" and not sql_practiced: return "기초 SQL 적용 후 사서 의뢰 1건 종료 필요"
 	return ""
 
-func record_report(id: String, verified: bool) -> void:
+func record_report(id: String, verified: bool, with_sql:=true) -> void:
 	if id in staff_ids: return
 	staff_ids.append(id)
-	if "sql" in owned and not sql_practiced:
+	if with_sql and "sql" in owned and not sql_practiced:
 		sql_practiced=true
 	if verified and not sql_open():
 		verified_reports.append(id)
@@ -227,7 +227,7 @@ func _migrate_receipts(tasks: Array) -> void:
 			if t.get("previous_staff") in REPORTS: _remember(t.previous_staff)
 	if sql_practiced: _remember("sql_report")
 
-func restore(cfg: ConfigFile, earned: int, closed: Array, tasks := []) -> void:
+func restore(cfg: ConfigFile, earned: int, closed: Array, tasks := [], extra := {}) -> void:
 	var migrated := not cfg.has_section_key("research","received")
 	received=_list(cfg,"received",RECEIPTS)
 	presented=_list(cfg,"presented",TREE+SQL+PROFILE)
@@ -237,9 +237,14 @@ func restore(cfg: ConfigFile, earned: int, closed: Array, tasks := []) -> void:
 	if migrated:
 		offered=closed.size()>=2 if day==0 else day>3 or tasks.any(func(t): return t.has("kind") and t.id in closed)
 		recommended=day>4 or tasks.any(func(t): return t.get("kind")==4 and t.id in closed)
-	staff_ids=_list(cfg,"staff_ids",closed)
-	verified_reports=_list(cfg,"verified_reports",staff_ids)
-	sql_practiced=staff_ids.size()>=3 and cfg.get_value("research","sql_practiced",false)==true
+	# A period card needs a submitted report. A preview, a delegated card
+	# and an automation exercise cannot establish SQL experience on reload.
+	staff_ids=_list(cfg,"staff_ids",closed).filter(func(id):
+		return id not in extra or (extra[id].kind in REPORTS and extra[id].submitted))
+	verified_reports=_list(cfg,"verified_reports",staff_ids).filter(func(id):
+		return id not in extra or extra[id].verified)
+	var practice:=staff_ids.filter(func(id): return id not in extra).size()>=3 or staff_ids.any(func(id): return id in extra and extra[id].sql)
+	sql_practiced=staff_ids.size()>=3 and practice and cfg.get_value("research","sql_practiced",false)==true
 	authorized=cfg.get_value("research","authorized",false)==true or not staff_ids.is_empty()
 	if migrated: _migrate_receipts(tasks)
 	# v0.17 sold the complete catalog search for 2 P without prerequisites.

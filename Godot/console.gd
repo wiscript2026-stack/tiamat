@@ -43,8 +43,8 @@ func start(controller) -> void:
 	if archive and game.progress not in ["talk","core"]:
 		entries = [
 			[false,"2020년 9월 14일, 미국 캘리포니아."],
-			[false,"스타트업 Tiamat의 엔지니어 다섯 명이 첫 인공지능 모델 TM-0000을 개발했다."],
-			[false,"오늘은 TM-0000과 엔지니어가 처음으로 대화를 나누는 날이다."]
+			[false,"스타트업 Tiamat의 엔지니어 다섯 명이 978번째 자연어 처리 모델 TM-0978을 개발했다."],
+			[false,"오늘은 TM-0978과 엔지니어가 처음으로 대화를 나누는 날이다."]
 		]
 		feed.visible=false
 	else:
@@ -63,7 +63,7 @@ func start(controller) -> void:
 	_begin(last)
 
 func _load_route() -> void:
-	entries = Dialogue.entries(game.answers)
+	entries = Dialogue.entries(game.answers,game.jobs.solbit.story.get("old_greeting",false))
 	options = Dialogue.choices(game.answers)
 	feed.arrange(entries)
 
@@ -112,7 +112,7 @@ func _advance() -> void:
 		if event_ids.is_empty():
 			game.go("core")
 		else:
-			game.jobs.lab.events.complete(event_ids,entries,game.jobs.days.day_number(),game.jobs.exhausted())
+			game.jobs.lab.events.complete(event_ids,entries,game.jobs.solbit.day(game.jobs),game.jobs.exhausted())
 			game.return_to_queue()
 	else: _reply(selected)
 
@@ -185,7 +185,7 @@ func _draw() -> void:
 	label("/",366,56,BODY,SKY,mono)
 	var header := "연구 기록" if archive else "대화 콘솔"
 	if not event_ids.is_empty():
-		header="엔지니어 대화   /   %d일차  ·  %s" % [game.jobs.days.day_number(),"폐관 후" if game.jobs.exhausted() else "개관"]
+		header="엔지니어 대화   /   %d일차  ·  %s" % [game.jobs.solbit.day(game.jobs),"폐관 후" if game.jobs.exhausted() else "개관"]
 	label(header,391,56,BODY,WHITE,bold)
 	if not archive:
 		var p := Vector2(1138,56)
@@ -194,7 +194,7 @@ func _draw() -> void:
 			draw_line(p+Vector2(i*4,-h),p+Vector2(i*4,h),CYAN,1.8)
 		draw_circle(Vector2(1219,56),3.5,MINT,true,-1,true)
 		label("연결됨",1231,55,SMALL,MINT)
-		label("TM-0000",1287,56,BODY,WHITE,mono,HORIZONTAL_ALIGNMENT_RIGHT,73)
+		label("TM-0978",1287,56,BODY,WHITE,mono,HORIZONTAL_ALIGNMENT_RIGHT,73)
 	else: label("2020.09.14    /    CALIFORNIA, US",960,56,15,SKY,mono,HORIZONTAL_ALIGNMENT_RIGHT,400)
 	draw_line(Vector2(240,91),Vector2(1360,91),Color("6797ea82"),1)
 	if feed.bottom>0:
@@ -216,7 +216,7 @@ func _draw() -> void:
 	draw_line(Vector2(240,690),Vector2(1360,690),Color("6797ea72"),1)
 	keycap("Esc","타이틀",240,862,SKY)
 	if not waiting:
-		var writing: String = "TM-0000  응답 전송 중" if entries[current][0] else "tm_god  메시지 수신 중"
+		var writing: String = "TM-0978  응답 전송 중" if entries[current][0] else "tm_god  메시지 수신 중"
 		label(writing+".".repeat(1+int(elapsed*3)%3),240,766,BODY,SKY)
 		keycap("Enter","바로 표시",1234,862,SKY)
 	elif options.is_empty():

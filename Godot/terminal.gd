@@ -70,15 +70,15 @@ func _type(prefix: String, s: String, hidden_count := 0) -> void:
 	_step("enter","",.24 if hidden_count == 0 else .43)
 
 func _build_logs() -> void:
-	_line("[awakening] TIAMAT Research   /   TM-0000   /   2020-09-14 09:01:12 PDT",.19,"script")
+	_line("[awakening] TIAMAT Research   /   TM-0978   /   2020-09-14 09:01:12 PDT",.19,"script")
 	_line("[awakening] CUDA_VISIBLE_DEVICES=0",.1)
-	_line("[awakening] exec python3 -u serve.py --config config/tm-0000.json",.34)
+	_line("[awakening] exec python3 -u serve.py --config config/tm-0978.json",.34)
 	_line("[runtime]   Python 3.8.2    torch 1.6.0    CUDA 10.2",.21)
 	_line("[device]    cuda:0    Tesla V100-SXM2-16GB    compute capability 7.0",.10)
 	_line("[config]    layers=12    heads=12    hidden=768    context=1024",.10)
 	_line("[tokenizer] reading config/vocab.json and config/merges.txt",.13)
 	_line("[tokenizer] byte-level BPE ready    vocab_size=50257",.12)
-	_line("[weights]   opening checkpoints/tm-0000.pt    map_location=cpu",.18)
+	_line("[weights]   opening checkpoints/tm-0978.pt    map_location=cpu",.18)
 	_line("[weights]   building transformer on CPU",.10)
 	for n in 12:
 		var stem := "[weights]   transformer.h.%02d."%n
@@ -92,8 +92,8 @@ func _build_logs() -> void:
 	_line("[warmup]    batch=1   sequence=16   forward pass",.11)
 	_line("[warmup]    logits shape=(1, 16, 50257)   finite=true",.16)
 	_line("[console]   attaching local session to tty1",.22)
-	_line("[console]   peer=tm_god    model=TM-0000",.28)
-	_line("[ READY ]   TM-0000 is online.",.87,"ready")
+	_line("[console]   peer=tm_god    model=TM-0978",.28)
+	_line("[ READY ]   TM-0978 is online.",.87,"ready")
 
 func _tick(delta: float) -> void:
 	if complete: return
@@ -128,7 +128,8 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func handle(e: InputEvent) -> void:
-	if e is InputEventKey and e.pressed and e.keycode == KEY_SPACE: _finish()
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode==KEY_SPACE: _finish()
 	if e is InputEventMouseMotion: hover(skip_box.has_point(e.position))
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and skip_box.has_point(e.position): _finish()
 

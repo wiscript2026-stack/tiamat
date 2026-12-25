@@ -35,7 +35,7 @@ func _draw() -> void:
 	draw_circle(Vector2(1046,192),4,CORAL,true,-1,true)
 	label("연결 종료",1062,192,BODY,CORAL,bold)
 	strip(Rect2(466,236,668,275),Color("05111f"),11,RULE)
-	label("TM-0000",492,267,17,MINT,mono)
+	label("TM-0978",492,267,17,MINT,mono)
 	label(task.id,1006,267,BODY,SKY,mono,HORIZONTAL_ALIGNMENT_RIGHT,102)
 	draw_line(Vector2(492,294),Vector2(1108,294),RULE)
 	label(">",492,324,18,SKY,mono)

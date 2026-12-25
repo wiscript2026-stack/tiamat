@@ -75,7 +75,7 @@ func restore(cfg: ConfigFile, deployed: Array, offered: bool) -> void:
 			if id in TITLES and id not in seen: previous.append(id)
 
 static func messages(ids: Array, lab) -> Array:
-	var entries := [[false,"TM-0000, 여기는 TIAMAT입니다. 솔빛 공공도서관의 운영 기록을 확인하고 연락드렸어요."]]
+	var entries := [[false,"TM-0978, 여기는 TIAMAT입니다. 솔빛 공공도서관의 운영 기록을 확인하고 연락드렸어요."]]
 	for id in ids:
 		var text: String=UPDATES[id][0]
 		if id=="slots":

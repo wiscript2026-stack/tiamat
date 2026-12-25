@@ -9,6 +9,8 @@ const Rotation := preload("res://rotation.gd")
 const Research := preload("res://research.gd")
 const Staff := preload("res://staff_cases.gd")
 var lab := Research.new()
+const Solbit := preload("res://solbit_progress.gd")
+var solbit := Solbit.new()
 const DEFAULT_TIMEOUT_SECONDS := 120
 const WARNING_MS := 30_000
 # Fixed path retained for 0.7 saves and the future tutorial.
@@ -161,10 +163,10 @@ func earned_hundredths() -> int:
 	return total
 
 func balance_hundredths() -> int:
-	return earned_hundredths()-lab.spent()
+	return earned_hundredths()+solbit.total(solbit.ledger)-lab.spent()-solbit.total(solbit.paid_auto)
 
 func train(key: String) -> bool:
-	if not exhausted() or key not in lab.visible_keys() or not lab.purchase(key,balance_hundredths()): return false
+	if not solbit.night(self) or key not in lab.visible_keys() or not lab.purchase(key,balance_hundredths()): return false
 	if key in STAFF_PRACTICE: preferred_staff.append(STAFF_PRACTICE[key])
 	return true
 
@@ -194,6 +196,7 @@ func _settle(data: Dictionary, solved: bool) -> void:
 		awards_hundredths[task.id]=roundi(maximum*data.best_verified/400.0)
 	# Keep the last receipt until the player returns to the console.
 	receipt={"task":task,"reward":reward_hundredths(),"solved":solved,"requests":data.requests}
+	solbit.Story.capture(self,task,data,solved)
 	if task.has("staff"): lab.record_report(task.id,data.best_verified>0)
 	lab.settle(task.id,data,active in timed_out,history.size()+closed_count(),task.get("kind",1))
 	_publish()
@@ -340,6 +343,7 @@ func _lookup(task: Dictionary, data: Dictionary) -> Dictionary:
 
 func store(cfg: ConfigFile) -> void:
 	lab.store(cfg)
+	solbit.store(cfg)
 	if rotating():
 		cfg.set_value("run","version",3 if days.guided else 2)
 		days.store(cfg)
@@ -434,6 +438,7 @@ func _restore_order(cfg: ConfigFile, scale: int, old_ids: Array) -> bool:
 
 func restore(cfg: ConfigFile) -> void:
 	lab=Research.new()
+	solbit=Solbit.new()
 	days=Days.new()
 	receipt={}
 	history={}
@@ -449,6 +454,7 @@ func restore(cfg: ConfigFile) -> void:
 	if cfg.has_section("run") and (cfg.get_value("run","version",0) not in [1,2,3] or not _restore_order(cfg,scale,old_ids)):
 		history.clear()
 		previous_awards.clear()
+		solbit.damaged=true
 		push_error("Invalid library snapshot")
 		collection=Collection.new()
 		return
@@ -500,7 +506,9 @@ func restore(cfg: ConfigFile) -> void:
 		if is_closed(i): closed_ids.append(tasks[i].id)
 	lab.day=days.stage()
 	announced=issued()
-	lab.restore(cfg,earned_hundredths(),closed_ids,tasks.slice(0,announced))
+	solbit.restore_ledger(cfg,self)
+	lab.restore(cfg,earned_hundredths()+solbit.total(solbit.ledger),closed_ids+solbit.closed_cases.keys(),tasks.slice(0,announced),solbit.closed_cases)
+	solbit.restore(cfg,self)
 	for i in announced:
 		lab.receive(tasks[i],"sql" in lab.owned and not exhausted())
 	var preferences = cfg.get_value("run","preferred_staff",[])

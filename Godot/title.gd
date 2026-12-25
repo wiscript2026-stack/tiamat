@@ -145,7 +145,7 @@ func _draw() -> void:
 	if mode=="menu": _menu()
 	elif mode=="options": _options()
 	else: _confirm()
-	label("TM-0000",1340,739,27,WHITE,mono,HORIZONTAL_ALIGNMENT_RIGHT,190)
+	label("TM-0978",1340,739,27,WHITE,mono,HORIZONTAL_ALIGNMENT_RIGHT,190)
 	var status := "학습 대기 중"
 	if game.progress=="talk": status="대화 연결 중"
 	elif game.progress=="core": status="야간 연구 중" if game.jobs.exhausted() else "모델 가동 중"

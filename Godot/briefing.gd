@@ -229,7 +229,7 @@ func _introduction() -> void:
 	label("옛 항구의 지도부터 오늘 들어온 새 책까지, 주민들이 찾는 자료를 모아 둔 곳입니다.",257,313,BODY)
 	label("1층에는 지역 기록과 신착 도서가, 2층에는 어린이·청소년 도서와 문학 작품이 있습니다.",257,342,BODY)
 	label("3층에는 과학·인문·예술 자료실과 조용한 열람실이 있습니다.",257,371,BODY)
-	label("TM-0000이 맡은 일",236,459,21,WHITE,bold)
+	label("TM-0978이 맡은 일",236,459,21,WHITE,bold)
 	label("처음 공개된 당신은 이 도서관에서만 시범 운영 중인 AI입니다.",236,496,BODY,BLUE)
 	var steps := [
 		["이용자 질의","서가와 대출 기록을 살피거나 책을 읽고 찾기·요약·추천을 도와주세요."],
@@ -258,7 +258,7 @@ func _introduction() -> void:
 	label("이용자",951,521,SMALL,Color("ffd395"),bold)
 	label("『%s』을 지금 빌릴 수 있나요?" % book.title,943,549,BODY)
 	label("어느 서가로 가면 될까요?",951,574,BODY)
-	label("TM-0000",951,615,SMALL,MINT,mono)
+	label("TM-0978",951,615,SMALL,MINT,mono)
 	label("지금 %d권을 빌릴 수 있어요." % book.stock,951,641,BODY)
 	label("%s에서 찾으실 수 있습니다." % Catalog.location(example),951,665,BODY)
 

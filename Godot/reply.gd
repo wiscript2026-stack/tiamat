@@ -1,6 +1,8 @@
 extends "res://view.gd"
 
 const SHEET := Rect2(486,184,628,532)
+const QUESTION_STEP := 28
+const MESSAGE_BOX := Rect2(524,392,552,156)
 const CANCEL := Rect2(524,622,220,58)
 const SEND := Rect2(762,622,314,58)
 const FINISH := Rect2(524,622,552,58)
@@ -11,6 +13,8 @@ const INK := Color("082237")
 var result: Dictionary = {}
 var lines := PackedStringArray()
 var primary := true
+var question := PackedStringArray()
+var sheet := SHEET
 
 func start(controller) -> void:
 	super.start(controller)
@@ -19,6 +23,10 @@ func start(controller) -> void:
 func open() -> void:
 	result = {}
 	lines = game.jobs.draft()
+	# Reserve a full line above the answer for each additional question row.
+	# The answer, source references and action buttons keep their positions.
+	question = game.jobs.current().question.split("\n")
+	sheet = SHEET.grow_side(SIDE_TOP, maxi(0,question.size()-2)*QUESTION_STEP)
 	primary = true
 	show()
 	game.audio.play("receive")
@@ -32,6 +40,7 @@ func _send() -> void:
 		game.return_to_queue()
 		return
 	result = game.send_reply()
+	sheet = SHEET
 	if not result.ended:
 		var note: Dictionary = game.jobs.note()
 		if not result.place: note.place = ""
@@ -59,7 +68,7 @@ func handle(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
 		if not checking:
 			if FINISH.has_point(event.position): back()
-		elif CANCEL.has_point(event.position) or not SHEET.has_point(event.position): back()
+		elif CANCEL.has_point(event.position) or not sheet.has_point(event.position): back()
 		elif SEND.has_point(event.position): _send()
 	elif event is InputEventKey and event.pressed:
 		match event.keycode:
@@ -73,23 +82,23 @@ func handle(event: InputEvent) -> void:
 
 func _draw() -> void:
 	draw_rect(FRAME,Color("010917cb"))
-	strip(SHEET.grow(7),Color("0f254c50"),25)
-	strip(SHEET,Color("0a1e39"),18,Color("5988ae"))
+	strip(sheet.grow(7),Color("0f254c50"),25)
+	strip(sheet,Color("0a1e39"),18,Color("5988ae"))
 	var checking := result.is_empty()
 	var task: Dictionary = game.jobs.receipt.task if result.get("ended",false) else game.jobs.current()
-	label(task.id,970,233,18,SKY,mono,HORIZONTAL_ALIGNMENT_RIGHT,106)
-	label("답변 검토" if checking else "이용자 반응",524,233,23,WHITE,bold)
-	draw_line(Vector2(524,270),Vector2(1076,270),RULE)
+	var top := sheet.position.y
+	label(task.id,970,top+49,18,SKY,mono,HORIZONTAL_ALIGNMENT_RIGHT,106)
+	label("답변 검토" if checking else "이용자 반응",524,top+49,23,WHITE,bold)
+	draw_line(Vector2(524,top+86),Vector2(1076,top+86),RULE)
 	if checking:
-		label(PATRON_LABEL,524,299,BODY,SKY,bold)
-		var question: PackedStringArray = task.question.split("\n")
-		for i in question.size(): label(question[i],524,333+28*i,17,WHITE)
+		label(PATRON_LABEL,524,top+115,BODY,SKY,bold)
+		for i in question.size(): label(question[i],524,top+149+QUESTION_STEP*i,17,WHITE)
 	else:
 		reply_heading(result,524,304,552)
 		_result_line("서가 위치",result.place,524)
 		_result_line("대출 현황",result.loan,805)
-	strip(Rect2(524,392,552,156),Color("113452"),12,RULE)
-	label("TM-0000" if checking else PATRON_LABEL,548,422,BODY,MINT,bold)
+	strip(MESSAGE_BOX,Color("113452"),12,RULE)
+	label("TM-0978" if checking else PATRON_LABEL,548,422,BODY,MINT,bold)
 	var message: PackedStringArray = lines if checking else result.reply.split("\n")
 	for j in message.size(): label(message[j],548,457+29*j,17,WHITE)
 	if checking:

@@ -154,8 +154,12 @@ func back() -> bool:
 	return research.back() or missions.back()
 
 func _process(delta: float) -> void:
-	daily.visible=missions.panel!=missions.Stage.INTRO
-	research.visible=daily.visible
+	research.visible=missions.panel!=missions.Stage.INTRO
+	daily.visible=research.visible and not research.opened
+	if research.opened:
+		field.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		return
+	field.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 	if game.settings.motion: elapsed += delta
 	_animate()
 	queue_redraw()
@@ -169,7 +173,7 @@ func _animate() -> void:
 func _draw() -> void:
 	if contact_hot: strip(MODEL_NAME,Color("0c233fee"),12,Color("529fba"))
 	mark(Vector2(86,70),.66,MINT)
-	label("TM-0000",118,70,22,MINT if contact_hot else WHITE,mono)
+	label("TM-0978",118,70,22,MINT if contact_hot else WHITE,mono)
 	draw_line(Vector2(222,58),Vector2(222,82),Color("405b77"))
 	keycap("E","대화 내역",240,70,MINT if contact_hot else Color("a4c4e0"))
 	strip(BUDGET_BOX,Color("0a213ed9"),12,Color("76cfda66"))

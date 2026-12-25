@@ -278,7 +278,7 @@ func _header() -> void:
 	draw_line(Vector2(0,82),Vector2(1600,82),RULE)
 	mark(Vector2(67,41),.82,MINT)
 	label(Catalog.BRANCH,104,41,21,WHITE,bold)
-	label("TM-0000",300,41,BODY,SKY,mono)
+	label("TM-0978",300,41,BODY,SKY,mono)
 	label("공간 정보",601,41,18,WHITE if hot=="map" else SKY,bold,HORIZONTAL_ALIGNMENT_CENTER,134)
 	label("도서 열람",765,41,18,MINT,bold,HORIZONTAL_ALIGNMENT_CENTER,134)
 	strip(Rect2(774,79,116,4),MINT,2)
@@ -381,7 +381,7 @@ func _excerpt() -> void:
 func _suggestions() -> void:
 	strip(Rect2(1015,219,537,468),Color("0e2741"),14,RULE)
 	label("응답 후보",1040,252,20,WHITE,bold)
-	label("TM-0000  ·  후보 보완" if data.revised else "TM-0000  ·  초안",1320,252,15,MINT if data.revised else GOLD,bold,HORIZONTAL_ALIGNMENT_RIGHT,207)
+	label("TM-0978  ·  후보 보완" if data.revised else "TM-0978  ·  초안",1320,252,15,MINT if data.revised else GOLD,bold,HORIZONTAL_ALIGNMENT_RIGHT,207)
 	var title_text := "%02d   %s" % [data.slot+1,task.slots[data.slot]]
 	label(title_text,1041,291,BODY,SKY,bold)
 	label("%d쪽" % Texts.PAGES[data.page][1],1397,291,SMALL,SKY,ui_font,HORIZONTAL_ALIGNMENT_RIGHT,130)
@@ -452,7 +452,7 @@ func _dialog() -> void:
 		_feedback()
 		return
 	if mode=="consult":
-		label("TM-0000   /   근거 문장 추출 완료",446,258,BODY,MINT,bold)
+		label("TM-0978   /   근거 문장 추출 완료",446,258,BODY,MINT,bold)
 		_text("선택한 대목에서 응답 후보를 추가했습니다. 초안은 그대로입니다.\n아래 원문을 읽고 보낼 문장을 직접 골라 주세요.",446,300,700,18,WHITE,30)
 	else:
 		label(PATRON_LABEL,213 if compare else 446,251 if compare else 258,BODY,MINT,bold)
